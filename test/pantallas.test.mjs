@@ -48,6 +48,8 @@ test('abrir, ver y escribir: el código se pega, el login termina y el agente se
   await escribe(t.nucleo, { telefono: '5491111111111', texto: 'conectá el calendario' });
   await t.avanzar(46_000);
   assert.ok(tm.sesiones.has('login-cal'));
+  // El usuario aislado tiene nologin: la pantalla arranca siempre con bash.
+  assert.ok(tm.llamadas.some((l) => l.join(' ').includes('default-shell /bin/bash')));
   assert.ok(t.waha.enviados.some((e) => /auth\.test\/device/.test(e.texto ?? '')), 'el link le llega a la persona');
   // Lo que el agente ya vio no se le vuelve a avisar.
   await t.avanzar(10_000);
@@ -106,5 +108,21 @@ test('estado del entorno en un lugar: MCP de Claude Code (también de plugins), 
   const r = JSON.stringify(t.corridas.at(-1).resultados);
   assert.match(r, /Needs authentication/);
   assert.match(r, /Pantallas abiertas: ninguna/);
+  t.limpiar();
+});
+
+test('en un grupo el agente sabe que no está en el entorno del Propietario (no cree que se borraron sus logins)', async () => {
+  const G = '120363000000000077@g.us';
+  const t = armar({ guion: () => [] });
+  persona(t.db, { nombre: 'Dueña', telefono: '5491111111111', rol: 'Propietario', verificada: 1 });
+  t.db.prepare("INSERT INTO chats (id, tipo, cliente_id, activo, nombre, creado) VALUES (?, 'grupo', 1, 1, 'Equipo', 0)").run(G);
+  await escribe(t.nucleo, { telefono: '5491111111111', texto: 'publicá lo aprobado', grupo: G, mencion: true });
+  await t.avanzar(46_000);
+  const enGrupo = t.corridas.at(-1);
+  assert.ok(enGrupo, 'corre en el grupo');
+  assert.match(JSON.stringify(enGrupo.spec), /está aislado: no es el entorno del Propietario/);
+  await escribe(t.nucleo, { telefono: '5491111111111', texto: 'hola' });
+  await t.avanzar(46_000);
+  assert.doesNotMatch(JSON.stringify(t.corridas.at(-1).spec), /está aislado: no es el entorno del Propietario/);
   t.limpiar();
 });

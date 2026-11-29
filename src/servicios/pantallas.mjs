@@ -57,7 +57,9 @@ export function crearPantallas({ db, aislamiento = null, entornoDe = () => ({}),
     if (!cmd) throw new ErrorPantalla('Falta el comando que corre en la pantalla.');
     if (fila(n)) await cerrar(n).catch(() => {});
     if (db.prepare('SELECT COUNT(*) AS c FROM pantallas').get().c >= MAX_ABIERTAS) throw new ErrorPantalla(`Ya hay ${MAX_ABIERTAS} pantallas abiertas: cerrá alguna antes.`, 409);
-    const r = await correr(['start-server', ';', 'set-option', '-g', 'remain-on-exit', 'on', ';', 'set-option', '-g', 'history-limit', '2000', ';',
+    // default-shell explícita: el usuario aislado tiene nologin, y un servidor tmux que ya estaba corriendo conserva
+    // la shell con la que arrancó.
+    const r = await correr(['start-server', ';', 'set-option', '-g', 'default-shell', '/bin/bash', ';', 'set-option', '-g', 'remain-on-exit', 'on', ';', 'set-option', '-g', 'history-limit', '2000', ';',
       'new-session', '-d', '-s', n, '-x', '160', '-y', '45', '-c', lugar().trabajo ?? lugar().base, cmd]);
     if (r.codigo !== 0) throw new ErrorPantalla(`No se pudo abrir la pantalla: ${String(r.error).slice(0, 300)}`, 500);
     const ahora = reloj();

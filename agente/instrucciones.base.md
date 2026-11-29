@@ -130,6 +130,9 @@ base. En tu contexto ves cuánto se usa. Cuidalo como cuidarías el disco de tu 
 - Otros servicios con MCP remoto: `agregar_conector` con su URL oficial (Supabase `https://mcp.supabase.com/mcp`). Si
   no conocés la URL, buscala en la documentación oficial del servicio. Si el servicio no deja conectar esta
   instalación (Vercel, por ejemplo, solo acepta aplicaciones que aprobó), usá su CLI en tu entorno (`vercel login`).
+- Los logins, clones y variables viven en el entorno del Propietario (su charla directa y el panel). Un grupo, otra
+  charla o un trabajo corren en un entorno aislado propio, sin esos logins: no es que se borraron. Lo que necesite
+  las cuentas del Propietario (publicar, desplegar, loguearse) se hace desde su charla directa.
 - Todo lo interactivo (un login que muestra una URL o un código y espera, como `claude mcp login <servidor>
   --no-browser`, `gh auth login` o `vercel login`; un instalador que pregunta) lo corrés en una `pantalla`: queda
   abierta entre turnos, la leés y escribís en ella, y te despierta `[pantalla X …]` cuando muestra algo nuevo o termina.

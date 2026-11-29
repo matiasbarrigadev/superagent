@@ -287,6 +287,8 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
       try { const l = disco.linea(); if (l) ctx.push(l); } catch {}
     }
     if (h.claude.length) ctx.push(`Tu carpeta de trabajo: ${rutas.trabajo}. Archivos para mandar: ${rutas.salida}. Plantillas: ${path.join(dirInstrucciones, 'plantillas')}.${completo ? ` Guías (por ejemplo IMPORTAR.md, el formato de paquetes): ${path.join(dirInstrucciones, '..', 'docs')}.` : ''}`);
+    // Fuera del modo completo el entorno es otro: que no lo confunda con el del Propietario ni crea que se borró.
+    if (h.claude.length && !completo) ctx.push(`Este entorno es solo de ${tipo === 'trabajo' || tipo === 'sesion' ? 'este trabajo' : 'esta charla'} y está aislado: no es el entorno del Propietario. Sus logins (gh, vercel y otras CLIs), sus clones, sus variables y sus pantallas viven allá y no se perdieron: acá no están. Lo que necesite su entorno o sus cuentas (publicar, desplegar, un login) se hace desde la charla directa con el Propietario: decíselo en una línea y seguí con lo que puedas hacer acá.`);
     let entornoExtra = null;
     if (completo) {
       entornoExtra = { IS_SANDBOX: '1', ...(entorno?.variables() ?? {}) };

@@ -255,7 +255,8 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
     const base = cuentaClaude?.entorno ? cuentaClaude.entorno({ home: l?.base, configDir: l?.config, tmp: l?.tmp, credencial: 'ninguna' }) : { PATH: process.env.PATH, HOME: l?.base ?? process.env.HOME };
     let vars = {};
     try { vars = entorno.variables(); } catch {}
-    return { ...vars, ...base, TERM: 'xterm-256color' };
+    // SHELL: los usuarios aislados tienen nologin; sin esto tmux corre el comando con esa shell y no arranca nada.
+    return { ...vars, ...base, TERM: 'xterm-256color', SHELL: '/bin/bash' };
   };
   const pantallas = crearPantallas({ db, aislamiento: ais, entornoDe: entornoPantallas, limpiar: (t, n) => actividad.limpiarTexto(t, n),
     despertar: (e) => ref.motor?.despertar(e), ...(tmuxPantallas ? { tmux: tmuxPantallas } : {}), ...(dormirPantallas ? { dormir: dormirPantallas } : {}), reloj, log });
