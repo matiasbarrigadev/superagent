@@ -602,7 +602,7 @@ export function montarPanel(app, { db, nucleo, config, cuerpo }) {
   app.get('/api/entorno/pedido/:id', (c) => {
     if (!esDueno(c)) return c.json({ error: 'Solo el Propietario.' }, 403);
     const p = nucleo.entorno.pedido(id(c));
-    return p ? c.json({ nombre: p.nombre, para: p.para }) : c.json({ error: 'El pedido venció o ya se usó.' }, 404);
+    return p ? c.json({ nombre: p.nombre, para: p.para, alcance: p.alcance ?? 'propietario' }) : c.json({ error: 'El pedido venció o ya se usó.' }, 404);
   });
   app.post('/api/entorno', async (c) => {
     if (!esDueno(c)) return c.json({ error: 'Solo el Propietario.' }, 403);
@@ -610,14 +610,23 @@ export function montarPanel(app, { db, nucleo, config, cuerpo }) {
     const pedido = b.pedido ? nucleo.entorno.pedido(String(b.pedido)) : null;
     let nombre;
     try {
-      nombre = nucleo.entorno.guardar(pedido?.nombre ?? b.nombre, b.valor, { descripcion: b.descripcion ?? pedido?.para ?? null, quien: c.get('sesion').persona_id });
+      nombre = nucleo.entorno.guardar(pedido?.nombre ?? b.nombre, b.valor, { descripcion: b.descripcion ?? pedido?.para ?? null, quien: c.get('sesion').persona_id, alcance: b.alcance ?? null });
     } catch (e) { return c.json({ error: e.message }, 400); }
-    auditar(db, 'entorno.guardar', { actor: c.get('sesion').email, detalle: { nombre } });
+    auditar(db, 'entorno.guardar', { actor: c.get('sesion').email, detalle: { nombre, alcance: b.alcance ?? null } });
     if (pedido) {
       nucleo.entorno.cerrarPedido(pedido.id);
       if (pedido.chatId) nucleo.motor.despertar({ chatId: pedido.chatId, personaId: c.get('sesion').persona_id, texto: `[variable ${nombre} cargada] Ya está en tu entorno. Seguí con lo que estabas haciendo.`, origen: 'entorno' });
     }
     return c.json({ ok: true, nombre });
+  });
+  app.patch('/api/entorno/:nombre', async (c) => {
+    if (!esDueno(c)) return c.json({ error: 'Solo el Propietario.' }, 403);
+    const b = await cuerpo(c);
+    try {
+      const r = nucleo.entorno.cambiarAlcance(c.req.param('nombre'), b.alcance);
+      auditar(db, 'entorno.alcance', { actor: c.get('sesion').email, detalle: r });
+      return c.json({ ok: true, ...r });
+    } catch (e) { return c.json({ error: e.message }, 400); }
   });
   app.delete('/api/entorno/:nombre', (c) => {
     if (!esDueno(c)) return c.json({ error: 'Solo el Propietario.' }, 403);

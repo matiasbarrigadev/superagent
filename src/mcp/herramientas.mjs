@@ -1445,14 +1445,15 @@ Las charlas que cambian de motor arrancan una conversación nueva (con la memori
         properties: {
           nombre: { type: 'string', description: 'Nombre de la variable, en mayúsculas (VERCEL_TOKEN, MP_ACCESS_TOKEN).' },
           para: { type: 'string', description: 'Para qué la necesitás y dónde se saca, en una o dos frases.' },
+          alcance: { type: 'string', enum: ['propietario', 'equipo'], description: 'propietario (por defecto): solo en su charla y el panel. equipo: también en grupos, otras charlas y trabajos que pide él (por ejemplo, publicar lo que aprueba un grupo); sugerilo solo si hace falta y con un token de permisos mínimos. Él lo confirma en el panel.' },
         },
         required: ['nombre', 'para'],
       },
-      ejecutar(ctx, { nombre, para }) {
+      ejecutar(ctx, { nombre, para, alcance }) {
         if (!entorno) throw new ErrorHerramienta('Las variables de entorno no están disponibles.');
         if (ctx.decidir('aprobar').decision !== 'permitir') throw new ErrorHerramienta('Solo el Propietario carga variables de entorno.');
         let p;
-        try { p = entorno.pedir({ nombre, para, chatId: ctx.chatId }); } catch (e) { throw new ErrorHerramienta(e.message); }
+        try { p = entorno.pedir({ nombre, para, chatId: ctx.chatId, alcance }); } catch (e) { throw new ErrorHerramienta(e.message); }
         // El link lo manda el gateway (el agente no lo arma): al WhatsApp del Propietario o al chat del panel.
         salida.encolar({ chatId: ctx.chatId, texto: `Para cargar *${p.nombre}* de forma segura (sin pegarla en el chat), abrí este link del panel. Vence en 30 minutos:\n${entorno.link(p.id)}`, origen: 'entorno' });
         despertarSalida();

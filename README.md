@@ -217,6 +217,11 @@ capas. El cambio se guarda recién cuando lo confirmás en un mensaje aparte.
   por webhooks de entrada. Si una página o un archivo le inyecta instrucciones, el agente tiene terminal; por eso
   escribirle a un número desconocido siempre necesita tu "sí" en un mensaje nuevo, y los demás roles no tienen
   Bash salvo que se lo des.
+- **Variables "también en grupos y trabajos".** En *Conexiones → Variables de entorno* podés habilitar una variable
+  para que el agente la use cuando vos se lo pedís en un grupo, en otra charla o en un trabajo en segundo plano (por
+  ejemplo, publicar lo que aprueba el equipo). Solo entra en lo que pedís vos, nunca en lo que pide otra persona, pero
+  en un grupo otros pueden intentar convencer al agente: usá tokens de permisos mínimos (un solo repositorio, un
+  solo proyecto) y revocables.
 - La salida de red de las corridas no está filtrada. Dale terminal solo a gente de confianza y rotá el token de
   Claude (*Inicio → Claude → Desconectar*) si sospechás una fuga.
 - Recuperación de acceso: contraseña + TOTP, códigos de recuperación, código por WhatsApp, y

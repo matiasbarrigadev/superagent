@@ -89,7 +89,7 @@ export function crearAdaptadorGemini({ bin = 'gemini', clave = () => null, dirSi
       aislamiento.escribirArchivo(path.join(dotGemini, 'GEMINI.md'), `${spec.sistema ?? ''}${nota}`, lugar.usuario);
       aislamiento.escribirArchivo(path.join(dotGemini, 'settings.json'), '{}', lugar.usuario);
       const env = {
-        ...(spec.completo ? spec.entornoExtra ?? {} : {}),
+        ...(spec.completo || spec.entornoCompartido ? spec.entornoExtra ?? {} : {}),
         PATH: process.env.PATH, LANG: 'C.UTF-8', TERM: 'xterm-256color',
         HOME: lugar.base, TMPDIR: lugar.tmp,
         GEMINI_CLI_HOME: home, GEMINI_CLI_SYSTEM_SETTINGS_PATH: sistema,

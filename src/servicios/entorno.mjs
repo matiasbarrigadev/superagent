@@ -8,6 +8,8 @@ const NOMBRE = /^[A-Z][A-Z0-9_]{1,63}$/;
 // Lo que arma el gateway para cada corrida: no se puede pisar desde acá.
 const RESERVADAS = new Set(['PATH', 'HOME', 'LANG', 'TERM', 'TMPDIR', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'BROWSER', 'DISABLE_AUTOUPDATER', 'DISABLE_TELEMETRY', 'NODE_OPTIONS', 'LD_PRELOAD', 'LD_LIBRARY_PATH']);
 const PEDIDO_MS = 30 * 60_000;
+export const ALCANCES = ['propietario', 'equipo'];
+const alcanceValido = (a) => (ALCANCES.includes(a) ? a : null);
 
 export function validarNombre(nombre) {
   const n = String(nombre ?? '').trim().toUpperCase();
@@ -20,12 +22,14 @@ export function crearEntorno({ db, config, reloj = () => Date.now() }) {
   const secreto = () => config.sessionSecret;
   const clave = (n) => `entorno:${n}`;
 
-  function guardar(nombre, valor, { descripcion = null, quien = null } = {}) {
+  function guardar(nombre, valor, { descripcion = null, quien = null, alcance = null } = {}) {
     const n = validarNombre(nombre);
     const v = String(valor ?? '').trim();
     if (!v) throw new Error('Falta el valor.');
     if (v.length > 20_000) throw new Error('El valor es demasiado largo.');
-    const sobre = cifrar(secreto(), JSON.stringify({ valor: v, descripcion: descripcion ? String(descripcion).slice(0, 200) : null, guardada: reloj(), quien }), 'entorno');
+    // Si no se dice, queda el alcance que tenía (o solo el Propietario).
+    const a = alcanceValido(alcance) ?? leerUna(n)?.alcance ?? 'propietario';
+    const sobre = cifrar(secreto(), JSON.stringify({ valor: v, descripcion: descripcion ? String(descripcion).slice(0, 200) : null, guardada: reloj(), quien, alcance: a }), 'entorno');
     db.prepare('INSERT INTO ajustes (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor').run(clave(n), sobre);
     return n;
   }
@@ -44,18 +48,35 @@ export function crearEntorno({ db, config, reloj = () => Date.now() }) {
   function listar() {
     return nombres().map((n) => {
       const d = leerUna(n);
-      return { nombre: n, descripcion: d?.descripcion ?? null, guardada: d?.guardada ?? null, legible: !!d };
+      return { nombre: n, descripcion: d?.descripcion ?? null, guardada: d?.guardada ?? null, legible: !!d, alcance: d?.alcance ?? 'propietario' };
     });
   }
 
-  /** Para las corridas del Propietario. */
-  function variables() {
+  /**
+   * Para las corridas. Sin alcance: todas (el entorno del Propietario). Con alcance "equipo": solo las que el
+   * Propietario habilitó también para grupos, otras charlas y trabajos que pide él.
+   */
+  function variables({ alcance = null } = {}) {
     const out = {};
     for (const n of nombres()) {
       const d = leerUna(n);
-      if (d?.valor) out[n] = d.valor;
+      if (!d?.valor) continue;
+      if (alcance === 'equipo' && d.alcance !== 'equipo') continue;
+      out[n] = d.valor;
     }
     return out;
+  }
+
+  /** Cambia el alcance sin volver a cargar el valor. */
+  function cambiarAlcance(nombre, alcance) {
+    const n = validarNombre(nombre);
+    const a = alcanceValido(alcance);
+    if (!a) throw new Error('Alcance inválido.');
+    const d = leerUna(n);
+    if (!d) throw new Error(`No hay una variable ${n}.`);
+    const sobre = cifrar(secreto(), JSON.stringify({ ...d, alcance: a }), 'entorno');
+    db.prepare('UPDATE ajustes SET valor = ? WHERE clave = ?').run(sobre, clave(n));
+    return { nombre: n, alcance: a };
   }
 
   function borrar(nombre) {
@@ -63,10 +84,10 @@ export function crearEntorno({ db, config, reloj = () => Date.now() }) {
   }
 
   // --- Pedidos: el agente pide una variable; el Propietario la carga en el panel.
-  function pedir({ nombre, para = null, chatId = null }) {
+  function pedir({ nombre, para = null, chatId = null, alcance = null }) {
     const n = validarNombre(nombre);
     const id = crypto.randomBytes(9).toString('base64url');
-    const datos = { nombre: n, para: para ? String(para).slice(0, 300) : null, chatId, vence: reloj() + PEDIDO_MS };
+    const datos = { nombre: n, para: para ? String(para).slice(0, 300) : null, chatId, alcance: alcanceValido(alcance) ?? 'propietario', vence: reloj() + PEDIDO_MS };
     db.prepare('INSERT INTO ajustes (clave, valor) VALUES (?, ?)').run(`pedido_entorno:${id}`, JSON.stringify(datos));
     return { id, ...datos };
   }
@@ -90,5 +111,5 @@ export function crearEntorno({ db, config, reloj = () => Date.now() }) {
     try { return leerUna(validarNombre(nombre))?.valor ?? null; } catch { return null; }
   }
 
-  return { guardar, listar, variables, valor, borrar, nombres, pedir, pedido, cerrarPedido, link };
+  return { guardar, listar, variables, cambiarAlcance, valor, borrar, nombres, pedir, pedido, cerrarPedido, link };
 }

@@ -185,7 +185,7 @@ function Variables() {
   const { datos, cargar } = useDatos('/api/entorno');
   const { cargando, error, setError, correr } = useAccion();
   const [pedido, setPedido] = useState(null);
-  const [f, setF] = useState({ nombre: '', valor: '', descripcion: '' });
+  const [f, setF] = useState({ nombre: '', valor: '', descripcion: '', alcance: 'propietario' });
   const [ok, setOk] = useState(null);
   const ref = useRef(null);
 
@@ -196,7 +196,7 @@ function Variables() {
       try {
         const p = await api(`/api/entorno/pedido/${id}`);
         setPedido({ id, ...p });
-        setF((x) => ({ ...x, nombre: p.nombre }));
+        setF((x) => ({ ...x, nombre: p.nombre, alcance: p.alcance ?? 'propietario' }));
         setTimeout(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
       } catch (e) { setError(e.message); }
     };
@@ -206,9 +206,9 @@ function Variables() {
   }, [setError]);
 
   const guardar = correr('g', async (e) => {
-    const r = await post('/api/entorno', pedido ? { pedido: pedido.id, valor: f.valor } : f);
+    const r = await post('/api/entorno', pedido ? { pedido: pedido.id, valor: f.valor, alcance: f.alcance } : f);
     setOk(pedido ? `${r.nombre} quedó guardada. El agente ya sigue con lo que estaba haciendo.` : `${r.nombre} quedó guardada.`);
-    setF({ nombre: '', valor: '', descripcion: '' });
+    setF({ nombre: '', valor: '', descripcion: '', alcance: 'propietario' });
     if (pedido) { setPedido(null); window.history.replaceState(null, '', '#conexiones'); }
     cargar();
   });
@@ -221,6 +221,12 @@ function Variables() {
           Tokens y claves que el agente usa cuando trabaja con vos, como en tu PC. Se cargan acá, nunca por el chat:
           quedan cifradas y no se vuelven a mostrar. Los demás roles no las ven.
         </p>
+        <p className="mb-4 text-sm text-stone-600 dark:text-stone-400">
+          Por defecto solo las usa en tu charla y en el panel. Si prendés <b>También en grupos y trabajos</b>, también
+          las usa cuando vos se lo pedís en un grupo, en otra charla o en un trabajo en segundo plano. Para eso usá un
+          token con los permisos mínimos (por ejemplo, de un solo repositorio): en un grupo, otras personas podrían
+          intentar que el agente lo use para otra cosa.
+        </p>
         {pedido && (
           <div className="mb-4"><Aviso tipo="info">
             El agente te pide <b>{pedido.nombre}</b>{pedido.para ? `: ${pedido.para}` : '.'}
@@ -231,9 +237,13 @@ function Variables() {
             onChange={(e) => setF({ ...f, nombre: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_') })} />
           <Campo etiqueta="Valor" type="password" autoComplete="off" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} />
           {!pedido && <Campo className="sm:col-span-2" etiqueta="Para qué es (opcional)" value={f.descripcion} onChange={(e) => setF({ ...f, descripcion: e.target.value })} />}
+          <label className="flex items-center gap-3 text-sm sm:col-span-2">
+            <Interruptor etiqueta="También en grupos y trabajos" prendido={f.alcance === 'equipo'} alCambiar={(v) => setF({ ...f, alcance: v ? 'equipo' : 'propietario' })} />
+            También en grupos y trabajos (cuando se lo pedís vos)
+          </label>
           <div className="flex gap-2 sm:col-span-2">
             <Boton type="submit" cargando={cargando === 'g'} disabled={!f.nombre || !f.valor}>Guardar</Boton>
-            {pedido && <Boton type="button" variante="fantasma" onClick={() => { setPedido(null); setF({ nombre: '', valor: '', descripcion: '' }); window.history.replaceState(null, '', '#conexiones'); }}>Ahora no</Boton>}
+            {pedido && <Boton type="button" variante="fantasma" onClick={() => { setPedido(null); setF({ nombre: '', valor: '', descripcion: '', alcance: 'propietario' }); window.history.replaceState(null, '', '#conexiones'); }}>Ahora no</Boton>}
           </div>
         </form>
         {error && <div className="mt-3"><Aviso>{error}</Aviso></div>}
@@ -246,6 +256,7 @@ function Variables() {
             columnas={[
               { clave: 'nombre', titulo: 'Variable', principal: true, render: (v) => <code className="font-mono text-sm">{v.nombre}</code> },
               { clave: 'descripcion', titulo: 'Para qué', render: (v) => <span className="text-stone-600 dark:text-stone-400">{v.descripcion || '—'}</span> },
+              { clave: 'alcance', titulo: 'Grupos y trabajos', render: (v) => <Interruptor etiqueta={`${v.nombre} también en grupos y trabajos`} prendido={v.alcance === 'equipo'} alCambiar={(x) => correr(`a-${v.nombre}`, async () => { await patch(`/api/entorno/${v.nombre}`, { alcance: x ? 'equipo' : 'propietario' }); cargar(); })()} /> },
               { clave: 'guardada', titulo: 'Guardada', render: (v) => <span className="whitespace-nowrap text-stone-600 dark:text-stone-400">{fechaCorta(v.guardada)}</span> },
               { clave: 'acciones', titulo: '', alinear: 'derecha', render: (v) => <Boton variante="fantasma" cargando={cargando === v.nombre} onClick={correr(v.nombre, async () => { await borrar(`/api/entorno/${v.nombre}`); cargar(); })}>Borrar</Boton> },
             ]}

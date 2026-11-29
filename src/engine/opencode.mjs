@@ -125,7 +125,7 @@ export function crearAdaptadorOpenCode({ bin = 'opencode', clave = () => null, d
       aislamiento.escribirArchivo(instr, `${spec.sistema ?? ''}${nota}`, lugar.usuario);
       const datos = path.join(lugar.config, 'opencode');
       const env = {
-        ...(spec.completo ? spec.entornoExtra ?? {} : {}),
+        ...(spec.completo || spec.entornoCompartido ? spec.entornoExtra ?? {} : {}),
         PATH: process.env.PATH, LANG: 'C.UTF-8', TERM: 'xterm-256color',
         HOME: lugar.base, TMPDIR: lugar.tmp,
         XDG_CONFIG_HOME: dirConfigVacio,

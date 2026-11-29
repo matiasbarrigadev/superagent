@@ -151,7 +151,7 @@ export function crearAdaptadorCodex({ bin = 'codex', clave = () => null, cuenta 
       if (auth) aislamiento.escribirArchivo(archivoAuth, auth, lugar.usuario);
       else fs.rmSync(archivoAuth, { force: true });
       const env = {
-        ...(spec.completo ? spec.entornoExtra ?? {} : {}),
+        ...(spec.completo || spec.entornoCompartido ? spec.entornoExtra ?? {} : {}),
         PATH: process.env.PATH, LANG: 'C.UTF-8', TERM: 'xterm-256color',
         HOME: lugar.base, TMPDIR: lugar.tmp, CODEX_HOME: home,
         SUPERAGENT_MCP_TOKEN: spec.mcp.token,
