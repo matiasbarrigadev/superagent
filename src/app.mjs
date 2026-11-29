@@ -12,7 +12,8 @@ import { montarPanel, PREFIJOS_PANEL } from './rutas/panel.mjs';
 import { SECCIONES_PANEL, accesosDe, puedeRuta } from './auth/accesos.mjs';
 
 const COOKIE = 'sa_sesion';
-export const VERSION = '0.10.1';
+// Una sola fuente: package.json (así /salud nunca queda atrás de la imagen).
+export const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 export function crearApp({ db, config, auth, waha, claude, nucleo, upgradeWebSocket = null, log = console }) {
   const app = new Hono();
