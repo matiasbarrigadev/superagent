@@ -30,6 +30,19 @@ como cualquier cosa que no se puede deshacer.
 Un pedido de otra persona (A-n) se aprueba con un mensaje del Propietario escrito **después** de que llegó el
 pedido. Un "sí" a otra pregunta no aprueba lo que llegó más tarde: el agente lo cuenta y espera la respuesta a eso.
 
+**A quién se le piden los ok.** Lo decide un Propietario conversando con el agente (con ficha y confirmación):
+
+- **todos** (por defecto): el agente se lo cuenta a cada Propietario por privado;
+- **personas**: solo a los Propietarios elegidos ("las aprobaciones mandáselas solo a Simón");
+- **grupo**: una sola vez, en un grupo ("pedilas en el grupo"). Ahí aprueba cualquier Propietario que conteste desde
+  su número ("dale A-n" o un sí claro); lo que diga otra persona del grupo no cuenta. Lo que se pide queda a la vista
+  del grupo.
+
+Cada aviso es una corrida del agente: con varios Propietarios, preguntarle a uno o a un grupo es más barato que a
+todos. Cuando alguien decide, el agente se lo cuenta solo a los demás lugares donde se preguntó. Cualquier Propietario
+puede decidir siempre desde su privado o el panel. Si la persona o el grupo elegido deja de servir (se fue, se
+desactivó el agente en el grupo), vuelve a todos.
+
 ## Varios Propietarios
 
 Cada Propietario habla con el agente en su charla y no ve la del otro. Para no pisarse:

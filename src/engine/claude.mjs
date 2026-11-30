@@ -85,7 +85,10 @@ export function crearAdaptadorClaude({ cuenta, credencial = 'suscripcion' }) {
       for (const n of CREDENCIALES_CLAUDE) delete extra[n];
       const env = {
         ...extra,
-        ...(spec.compactarPct ? { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(spec.compactarPct) } : {}),
+        // Compactar cerca de un tamaño fijo de contexto (CLAUDE_CODE_AUTO_COMPACT_WINDOW, mínimo 100 mil); si no, por porcentaje.
+        ...(spec.compactarTokens >= 100_000
+          ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(Math.round(spec.compactarTokens)) }
+          : spec.compactarPct ? { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(spec.compactarPct) } : {}),
         ...cuenta.entorno({ home: lugar.base, configDir: lugar.config, tmp: lugar.tmp, credencial }),
       };
       return { file: c.file, args: c.args, env, stdin: spec.prompt, archivoMcp };

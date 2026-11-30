@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { esGrupo, esPanel } from '../util.mjs';
 import { auditar } from '../db/index.mjs';
+import { grupoDeAprobaciones } from '../servicios/ruta-aprobaciones.mjs';
 
 const SALTO = String.fromCharCode(10);
 import { herramientaDeConector } from '../mcp/herramientas.mjs';
@@ -66,8 +67,9 @@ export function crearMotor({
   }
 
   // --- Comandos del Propietario desde su número: "dale A-3", "no A-3 porque…", "confirmo P-2", "descarto P-2".
-  const RE_SI = /^\s*(dale|s[ií]|ok|apruebo|aprobad[oa]|confirmo|confirmad[oa])\s+([AP])-?(\d+)\s*[.!]*\s*$/i;
-  const RE_NO = /^\s*(no|rechazo|rechazad[oa]|descarto|descartad[oa])\s+([AP])-?(\d+)\b[\s:,.-]*([\s\S]*)$/i;
+  // En el grupo de los ok puede venir con la mención al agente adelante ("@agente dale A-3").
+  const RE_SI = /^\s*(?:@\S+\s+)?(dale|s[ií]|ok|apruebo|aprobad[oa]|confirmo|confirmad[oa])\s+([AP])-?(\d+)\s*[.!]*\s*$/i;
+  const RE_NO = /^\s*(?:@\S+\s+)?(no|rechazo|rechazad[oa]|descarto|descartad[oa])\s+([AP])-?(\d+)\b[\s:,.-]*([\s\S]*)$/i;
 
   /** Reconoce el comando y lo ejecuta en segundo plano (una aprobación puede publicar: no se frena el webhook). */
   const RE_PAUSA = /^\s*(paus[aá]|pausar)\s+todo\s*[.!]*\s*$/i;
@@ -91,16 +93,19 @@ export function crearMotor({
     if (!persona) return false;
     const rol = politica.rolDe(persona.id, 1);
     const esDueño = politica.para({ personaId: persona.id }).decidir('aprobar').decision === 'permitir';
-    // Solo cuenta desde el número verificado del Propietario (o desde el panel, que ya pidió login).
-    if (!esDueño || (!esPanel(m.chatId) && (!persona.verificada || m.grupo))) return false;
+    // Solo cuenta desde el número verificado del Propietario (o desde el panel, que ya pidió login). En un grupo, solo
+    // en el que el Propietario eligió para los pedidos de ok, y solo para esos pedidos (A-n).
+    const enGrupoDeOk = m.grupo && m.chatId === grupoDeAprobaciones(ajustes);
+    if (!esDueño || (!esPanel(m.chatId) && (!persona.verificada || (m.grupo && !enGrupoDeOk)))) return false;
     const letra = (si ?? no)[2].toUpperCase(), id = `${letra}-${(si ?? no)[3]}`;
+    if (m.grupo && letra !== 'A') return false;
     const actor = { personaId: persona.id, permisos: rol.permisos };
     marcar([m.seq], 1);
     lanzar((async () => {
       let respuesta;
       try {
         if (letra === 'A') {
-          const a = si ? await aprobaciones.aprobar(id, { personaId: persona.id, donde: 'whatsapp' }) : await aprobaciones.rechazar(id, { personaId: persona.id, donde: 'whatsapp', comentario: no[4]?.trim() || null });
+          const a = si ? await aprobaciones.aprobar(id, { personaId: persona.id, donde: 'whatsapp', chatId: m.chatId }) : await aprobaciones.rechazar(id, { personaId: persona.id, donde: 'whatsapp', chatId: m.chatId, comentario: no[4]?.trim() || null });
           respuesta = `Listo: ${a.id} ${a.estado}.${a.resultado ? ` ${a.resultado}` : ''}`;
         } else {
           const p = si ? propuestas.confirmar(id, actor, { donde: 'whatsapp' }) : propuestas.descartar(id, actor, { donde: 'whatsapp' });
@@ -145,7 +150,7 @@ export function crearMotor({
 
   async function alMensaje(m) {
     const ahora = reloj();
-    if (m.personaId && !m.grupo && comandoPropietario(m)) return 'comando';
+    if (m.personaId && (!m.grupo || m.chatId === grupoDeAprobaciones(ajustes)) && comandoPropietario(m)) return 'comando';
     if (m.grupo && comandoGrupo(m)) return 'comando';
     if (pausada()) {
       // El mensaje queda guardado (se procesa al reanudar) y se avisa con el mensaje fijo, como mucho cada 30 min.
@@ -431,7 +436,7 @@ export function crearMotor({
       if (adjuntoPendiente) { programar(chatId, ahora, 5000); return; }
       const origen = propio(primero) ? primero.remitente : null;
       // Grupo atento: si nadie lo nombró, un filtro rápido decide si la charla es para el agente.
-      if (!origen && esGrupo(chatId) && !tanda.some((m) => m.menciona || m.responde_al_agente)) {
+      if (!origen && esGrupo(chatId) && !tanda.some((m) => m.menciona || m.responde_al_agente || m.tipo === 'evento')) {
         const para = await esParaElAgente(chatId, tanda);
         if (!para) {
           marcar(tanda.map((m) => m.seq), 1);

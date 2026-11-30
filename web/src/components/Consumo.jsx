@@ -26,7 +26,7 @@ function Barra({ titulo, v, umbral }) {
 export default function Consumo() {
   const { datos } = useDatos('/api/claude/uso', { cada: 60_000 });
   if (!datos) return null;
-  const { plan, local, avisoPct, compactarPct } = datos;
+  const { plan, local, avisoPct, compacta } = datos;
   return (
     <Tarjeta titulo="Consumo de Claude">
       <div className="grid gap-4">
@@ -50,7 +50,7 @@ export default function Consumo() {
           </p>
         )}
         <p className="text-xs text-stone-500 dark:text-stone-400">
-          Avisa desde el {avisoPct || '—'}% · compacta el contexto al {compactarPct}%. Se cambia hablando con el agente. Con la suscripción, los dólares son a precio de API, como referencia: no se cobran aparte. Los motores por uso (clave de API, OpenCode) sí se cobran, y van aparte.
+          Avisa desde el {avisoPct || '—'}% · compacta el contexto {compacta}. Se cambia hablando con el agente. Con la suscripción, los dólares son a precio de API, como referencia: no se cobran aparte. Los motores por uso (clave de API, OpenCode) sí se cobran, y van aparte.
         </p>
       </div>
     </Tarjeta>

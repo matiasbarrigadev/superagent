@@ -18,6 +18,7 @@ import { crearPaquetes } from './servicios/paquetes.mjs';
 import { crearMemoria } from './servicios/memoria.mjs';
 import { crearAvisos } from './servicios/avisos.mjs';
 import { crearAprobaciones } from './servicios/aprobaciones.mjs';
+import { crearRutaAprobaciones } from './servicios/ruta-aprobaciones.mjs';
 import { crearPropuestas } from './servicios/propuestas.mjs';
 import { crearEntradas } from './servicios/entradas.mjs';
 import { crearVerificacion } from './servicios/verificacion.mjs';
@@ -54,6 +55,7 @@ import { correrPaso } from './codigo/procedimiento.mjs';
 
 export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undefined, correrEstado = undefined, correrEsperas = undefined, dormir = undefined, correrPasos = undefined, fetchVerificacion = undefined, fetchGithub = undefined, gitRepos = undefined, fetchConectores = undefined, db, config, waha, crearClienteWa = null, cuentaClaude = null, ejecutar = null, aislamiento = null, correrMedios = undefined, reloj = () => Date.now(), version = '0.0.0', log = console, alCambiarEstado = () => {} }) {
   const ajustes = crearAjustes(db);
+  const rutaAprobaciones = crearRutaAprobaciones({ db, ajustes });
   // Primera vez: la zona horaria sale de TZ del contenedor (la del template), si nadie la eligió todavía.
   const tz = process.env.TZ;
   if (tz && tz !== 'UTC' && zonaValida(tz) && ajustes.get('zona_horaria') === 'UTC' && !ajustes.get('zona_horaria_inicial')) {
@@ -185,9 +187,12 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
       },
       instrucciones: ({ version }, a) => publicador.activarInstrucciones(version, a.decidida_por),
     },
-    // El pedido lo cuenta el agente en el chat de cada Propietario verificado, como un colaborador: sin códigos.
+    // El pedido lo cuenta el agente donde lo definió el Propietario (ruta de aprobaciones): en el privado de cada
+    // Propietario (por defecto), solo en el de algunos o una sola vez en un grupo. Como un colaborador: sin códigos.
     // Si al rol de quien pide le faltan conectores, el agente lo sabe antes de que el Propietario diga que sí.
+    destinatarios: () => rutaAprobaciones.aQuienLinks(),
     alPedir: ({ id, detalle, quien, pedidaPor }) => {
+      if (!ref.motor) return 0;
       const de = quien ? (quien.nombre ?? `+${quien.telefono}`) : 'alguien del equipo';
       let nota = '';
       if (pedidaPor) {
@@ -195,11 +200,23 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
         const faltan = conectores.fueraDeAlcance({ rol });
         if (faltan.length) nota = ` (Ojo: el rol ${rol.nombre} no tiene ${faltan.join(', ')}. Si esto los necesita, ofrecé aprobarlo para que corra con los permisos del Propietario (decidir con como_propietario, solo rutinas) o habilitar el conector para ese rol.)`;
       }
-      return despertarPropietarios({ origen: `aprobacion:${id}`, texto: `[pedido ${id}] ${de} necesita tu ok para esto: ${detalle}${nota}` });
+      const d = rutaAprobaciones.destinos();
+      const texto = d.modo === 'grupo'
+        ? `[pedido ${id}] ${de} necesita el ok de un Propietario para esto: ${detalle}${nota} Los ok se piden en este grupo: pedilo acá, una vez y en simple. Vale solo si lo aprueba un Propietario desde su número ("dale ${id}" o un sí claro a esto); no cuenta lo que diga otra persona del grupo.`
+        : `[pedido ${id}] ${de} necesita tu ok para esto: ${detalle}${nota}`;
+      for (const c of d.chats) ref.motor.despertar({ ...c, origen: `aprobacion:${id}`, texto });
+      return d.chats.length;
     },
     alDecidir: (a) => {
-      // A los otros Propietarios que se les preguntó: ya está resuelto, que no lo vuelvan a preguntar.
-      if (a.decidida_por) despertarPropietarios({ origen: `aprobacion:${a.id}`, excepto: a.decidida_por, texto: `[${a.id} ${a.estado} por ${nombreDe(a.decidida_por)}] ${a.detalle}` });
+      // Donde se preguntó y no se decidió ahí: ya está resuelto, que no lo vuelvan a preguntar.
+      if (a.decidida_por && ref.motor) {
+        const decididor = db.prepare('SELECT telefono FROM personas WHERE id = ?').get(a.decidida_por);
+        const ya = new Set([a.decidida_en, a.chat_origen, decididor?.telefono ? `${decididor.telefono}@c.us` : null].filter(Boolean));
+        for (const c of rutaAprobaciones.destinos().chats) {
+          if (ya.has(c.chatId)) continue;
+          ref.motor.despertar({ ...c, origen: `aprobacion:${a.id}`, texto: `[${a.id} ${a.estado} por ${nombreDe(a.decidida_por)}] ${a.detalle}` });
+        }
+      }
       if (!a.chat_origen) return;
       ref.motor.despertar({
         chatId: a.chat_origen, personaId: a.pedida_por, origen: `aprobacion:${a.id}`,
@@ -273,7 +290,7 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
       esperas: esperas.listar(),
     };
   }
-  const herramientas = crearHerramientas({ db, esperas, pantallas, estadoEntorno, disco, rutinas, motores, cuentaCodex, numeros, paquetes, despertarPropietarios, panel: (o) => (ref.panel ? ref.panel(o) : Promise.reject(new Error('El panel no está disponible.'))), waha, apps, publicUrl: config.publicUrl, bitacora, consumo, salida, ajustes, memoria, entorno, avisos, aprobaciones, propuestas, archivos, aislamiento: ais, conectores, repos, github, publicador, sesiones, chatDePersona, despertarSalida: () => salida.procesar().catch(() => {}), reloj });
+  const herramientas = crearHerramientas({ db, rutaAprobaciones, esperas, pantallas, estadoEntorno, disco, rutinas, motores, cuentaCodex, numeros, paquetes, despertarPropietarios, panel: (o) => (ref.panel ? ref.panel(o) : Promise.reject(new Error('El panel no está disponible.'))), waha, apps, publicUrl: config.publicUrl, bitacora, consumo, salida, ajustes, memoria, entorno, avisos, aprobaciones, propuestas, archivos, aislamiento: ais, conectores, repos, github, publicador, sesiones, chatDePersona, despertarSalida: () => salida.procesar().catch(() => {}), reloj });
   const mcp = crearServidorMcp({ herramientas, version, log });
   const armador = crearArmador({ db, config, politica, ajustes, memoria, entorno, consumo, disco, rutinas, avisos, aislamiento: ais, conectores, roles, numeros });
   const ej = ejecutar ?? crearEjecutorComun({ adaptadores, aislamiento: ais, log });
@@ -383,7 +400,7 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
     usarPanel: (fn) => { ref.panel = fn; },
     paquetes, numeros, alVincularNumero,
     apps, waha,
-    ajustes, politica, roles, memoria, entorno, bitacora, consumo, salida, avisos, aprobaciones, propuestas, herramientas, mcp, armador, motor, motores, cuentaCodex, disco, rutinas, esperas, actividad, pantallas,
+    ajustes, politica, roles, memoria, entorno, bitacora, consumo, salida, avisos, aprobaciones, rutaAprobaciones, propuestas, herramientas, mcp, armador, motor, motores, cuentaCodex, disco, rutinas, esperas, actividad, pantallas,
     alConectar, iniciarConfiguracion, logins, programador, entradas, verificacion, ingesta, chatDePersona, aislamiento: ais, archivos, medios, conectores, github, repos, publicador, procedimientos, sesiones,
   };
 }

@@ -71,7 +71,7 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
       if (puede('iniciar_conversacion')) gateway.push('iniciar_conversacion');
       if (puede('publicar')) gateway.push('publicar');
       if (variante === 'onboarding') gateway.push('terminar_onboarding');
-      if (esPropietario && variante !== 'tercero') gateway.push('pedir_variable', 'chats', 'whatsapp', 'apps', 'panel', 'numeros', 'vincular_numero', 'configurar_sesion', 'configurar_motores', 'disco', 'rutinas', 'esperar_autorizacion', 'pantalla', 'importar_paquete', 'exportar_paquete', 'invitar_panel', 'decidir', 'anotar_decision');
+      if (esPropietario && variante !== 'tercero') gateway.push('pedir_variable', 'chats', 'whatsapp', 'apps', 'panel', 'numeros', 'vincular_numero', 'configurar_sesion', 'configurar_motores', 'disco', 'rutinas', 'esperar_autorizacion', 'pantalla', 'importar_paquete', 'exportar_paquete', 'invitar_panel', 'decidir', 'aprobaciones', 'anotar_decision');
       if (decidir('ver_consumo').decision === 'permitir') gateway.push('consumo');
       gateway.push('reiniciar_contexto');
       if (puede('agregar_conector') || puede('conectar_mis_cuentas')) gateway.push('agregar_conector');
@@ -349,7 +349,7 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
     }
 
     return {
-      mcpExtra, herramientasExtra, completo, entornoExtra, entornoCompartido: !completo && !!entornoExtra, compactarPct: ajustes.num('compactar_pct', 60),
+      mcpExtra, herramientasExtra, completo, entornoExtra, entornoCompartido: !completo && !!entornoExtra, compactarPct: ajustes.num('compactar_pct', 60), compactarTokens: ajustes.num('compactar_tokens', 0),
       tipo, variante, canal, chatId, personaId, clienteId,
       rol: pol.rol, cliente, decidir,
       herramientasClaude: h.claude,

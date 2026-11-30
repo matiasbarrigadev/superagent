@@ -13,6 +13,7 @@ import { sincronizarGrupos } from '../wa/grupos.mjs';
 import { crearInvitacion, linkInvitacion } from '../auth/invitaciones.mjs';
 import { fichaRol, fichaConector } from '../roles/ficha.mjs';
 import { huellaPaquete } from '../servicios/paquetes.mjs';
+import { grupoDeAprobaciones } from '../servicios/ruta-aprobaciones.mjs';
 
 const texto = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
 
@@ -66,7 +67,7 @@ export const rutaPanelPermitida = (ruta, metodo = 'GET') => !PANEL_FUERA.some((r
   // Los motores y el disco se cambian con sus herramientas (ficha y confirmación en otro mensaje).
   && !(metodo !== 'GET' && /^\/api\/(motores|disco)(\/|$)/.test(ruta));
 
-export function crearHerramientas({ db, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
+export function crearHerramientas({ db, rutaAprobaciones = null, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
   const publicarAhora = (d, o) => publicador.publicarAhora(d, o);
   const activarInstrucciones = (v, quien) => publicador.activarInstrucciones(v, quien);
   const politicaDe = (ctx, accion) => {
@@ -886,24 +887,30 @@ export function crearHerramientas({ db, esperas = null, pantallas = null, estado
     },
 
     consumo: {
-      descripcion: 'Consumo de Claude: cuánto del plan se usó (ventana de 5 horas y semana, si la cuenta lo informa) y lo gastado por las corridas. El Propietario también define acá desde qué porcentaje avisar y a qué porcentaje del contexto compactar (cuanto más bajo, más barato cada mensaje, con menos memoria de corto plazo). Quién más ve el consumo se define con el permiso "ver consumo" del rol.',
+      descripcion: 'Consumo de Claude: cuánto del plan se usó (ventana de 5 horas y semana, si la cuenta lo informa) y lo gastado por las corridas. El Propietario también define acá desde qué porcentaje avisar y cuándo compactar el contexto (cuanto antes, más barato cada mensaje, con menos memoria de corto plazo): por tamaño (compactar_tokens, lo normal) o por porcentaje de la ventana del modelo. Quién más ve el consumo se define con el permiso "ver consumo" del rol.',
       esquema: {
         type: 'object',
         properties: {
           accion: { type: 'string', enum: ['ver', 'configurar'] },
           avisar_desde_pct: { type: 'number', description: 'configurar: avisar cuando el plan pase este porcentaje (0 = no avisar).' },
-          compactar_pct: { type: 'number', description: 'configurar: compactar el contexto al llegar a este porcentaje (30 a 95).' },
+          compactar_tokens: { type: 'number', description: 'configurar: compactar cerca de este tamaño de contexto, en tokens (100000 a 1000000; por ejemplo 180000). 0 = lo decide Claude Code y vale compactar_pct.' },
+          compactar_pct: { type: 'number', description: 'configurar: compactar al llegar a este porcentaje de la ventana del modelo (30 a 95). Solo vale con compactar_tokens en 0.' },
         },
         required: ['accion'],
       },
-      async ejecutar(ctx, { accion, avisar_desde_pct, compactar_pct }) {
+      async ejecutar(ctx, { accion, avisar_desde_pct, compactar_pct, compactar_tokens }) {
         if (ctx.decidir('ver_consumo').decision !== 'permitir') throw new ErrorHerramienta('Tu rol no ve el consumo.');
         if (!consumo) throw new ErrorHerramienta('El consumo no está disponible.');
         if (accion === 'configurar') {
           if (ctx.decidir('aprobar').decision !== 'permitir') throw new ErrorHerramienta('Los umbrales los define el Propietario.');
           const cambios = [];
           if (avisar_desde_pct != null) { const v = Math.max(0, Math.min(100, Math.round(Number(avisar_desde_pct)))); ajustes.set('aviso_consumo_pct', String(v)); cambios.push(v ? `aviso desde el ${v}%` : 'sin avisos'); }
-          if (compactar_pct != null) { const v = Math.max(30, Math.min(95, Math.round(Number(compactar_pct)))); ajustes.set('compactar_pct', String(v)); cambios.push(`compactar al ${v}%`); }
+          if (compactar_tokens != null) {
+            const n = Math.round(Number(compactar_tokens)) || 0;
+            const v = n <= 0 ? 0 : Math.max(100_000, Math.min(1_000_000, n));
+            ajustes.set('compactar_tokens', String(v)); cambios.push(v ? `compactar cerca de los ${Math.round(v / 1000)} mil tokens` : 'compactar cuando lo decida Claude Code');
+          }
+          if (compactar_pct != null) { const v = Math.max(30, Math.min(95, Math.round(Number(compactar_pct)))); ajustes.set('compactar_pct', String(v)); cambios.push(`compactar al ${v}% (si no hay tamaño fijo)`); }
           if (!cambios.length) return 'No pediste ningún cambio.';
           bitacora?.anotar({ personaId: ctx.personaId, chatId: ctx.chatId, donde: 'charla', resultado: 'decision', que: `consumo de Claude: ${cambios.join(', ')}` });
           return `Listo: ${cambios.join(', ')}.`;
@@ -916,7 +923,7 @@ export function crearHerramientas({ db, esperas = null, pantallas = null, estado
           p ? `Plan: ventana de 5 h ${fmt(p.cincoHoras)}; semana ${fmt(p.semana)}.` : 'La cuenta no informa el porcentaje del plan: solo está lo medido por corrida.',
           `Últimas 5 h: ${l.cincoHoras.corridas} corridas, ${l.cincoHoras.entrada} tokens de entrada, ${l.cincoHoras.cache} de caché, ${l.cincoHoras.salida} de salida (≈ US$ ${l.cincoHoras.costo.toFixed(2)} a precio de API).`,
           `Última semana: ${l.semana.corridas} corridas (≈ US$ ${l.semana.costo.toFixed(2)}).`,
-          `Aviso desde: ${r.avisoPct || 'apagado'}${r.avisoPct ? '%' : ''}. Compactación: al ${r.compactarPct}% del contexto.`,
+          `Aviso desde: ${r.avisoPct || 'apagado'}${r.avisoPct ? '%' : ''}. Compactación: ${r.compacta}.`,
         ].join('\n');
       },
     },
@@ -942,6 +949,47 @@ export function crearHerramientas({ db, esperas = null, pantallas = null, estado
       },
     },
 
+    aprobaciones: {
+      descripcion: 'Solo el Propietario: a quién y dónde se le piden los ok de los pedidos de otras personas (A-n). "todos" (por defecto): a cada Propietario por privado. "personas": solo a los Propietarios que diga (por ejemplo "mandáselas solo a Simón"). "grupo": una sola vez en un grupo (el que diga, o este si lo pide acá), donde aprueba cualquier Propietario que conteste desde su número. Cualquier Propietario puede seguir decidiendo desde su privado o el panel. Con ficha y confirmación: primero mostrale cómo queda y, si confirma en un mensaje nuevo, repetí con confirmado: true.',
+      esquema: {
+        type: 'object',
+        properties: {
+          accion: { type: 'string', enum: ['ver', 'configurar'] },
+          modo: { type: 'string', enum: ['todos', 'personas', 'grupo'], description: 'configurar: a quién se le piden los ok.' },
+          personas: { type: 'array', items: { type: 'string' }, description: 'modo personas: nombres o teléfonos de los Propietarios.' },
+          grupo: { type: 'string', description: 'modo grupo: nombre o id del grupo (si lo pide en un grupo y no dice cuál, es ese).' },
+          confirmado: { type: 'boolean' },
+        },
+        required: ['accion'],
+      },
+      ejecutar(ctx, { accion, modo, personas = [], grupo = null, confirmado = false }) {
+        if (ctx.decidir('aprobar').decision !== 'permitir') throw new ErrorHerramienta('Solo el Propietario define a quién se le piden los ok.');
+        if (!rutaAprobaciones) throw new ErrorHerramienta('No disponible.');
+        if (accion === 'ver') return rutaAprobaciones.describir();
+        if (accion !== 'configurar') throw new ErrorHerramienta('Acción desconocida.');
+        if (!ctx.completo && !db.prepare('SELECT verificada FROM personas WHERE id = ?').get(ctx.personaId ?? -1)?.verificada) throw new ErrorHerramienta('Solo un Propietario con su número verificado.');
+        let r;
+        try { r = rutaAprobaciones.validar({ modo, personas, grupo }, { chatActual: ctx.chatId }); } catch (e) { throw new ErrorHerramienta(e.message); }
+        const firma = JSON.stringify(r);
+        const clave = `aprobaciones|${ctx.personaId}`;
+        const previa = fichasMostradas.get(clave);
+        if (!confirmado || !previa || previa.firma !== firma) {
+          fichasMostradas.set(clave, { corridaId: ctx.corridaId, ts: reloj(), firma });
+          return `Todavía no se cambió nada. Así quedaría: ${rutaAprobaciones.describir(r)}
+
+Ahora: ${rutaAprobaciones.describir()}
+
+Contáselo en simple${r.modo === 'grupo' ? ' (incluido que lo que se pide queda a la vista de todo el grupo)' : ''} y preguntale si lo confirma. Si confirma en un mensaje nuevo, repetí lo mismo con confirmado: true.`;
+        }
+        if (previa.corridaId === ctx.corridaId) throw new ErrorHerramienta('El Propietario todavía no lo confirmó: esperá su respuesta.');
+        fichasMostradas.delete(clave);
+        rutaAprobaciones.guardar(r);
+        auditar(db, 'aprobaciones.ruta', { actor: String(ctx.personaId ?? ''), detalle: r });
+        bitacora?.anotar({ personaId: ctx.personaId, chatId: ctx.chatId, donde: esPanel(ctx.chatId) ? 'panel' : 'charla', resultado: 'decision', que: rutaAprobaciones.describir(r), ref: 'aprobaciones' });
+        return `Listo. ${rutaAprobaciones.describir(r)}`;
+      },
+    },
+
     decidir: {
       descripcion: 'Solo el Propietario: aprueba o rechaza un pedido pendiente (A-n) o confirma o descarta una propuesta (P-n) cuando te lo dice en la charla ("sí, dale", "no, eso no"). Las pendientes están en el bloque <superagent>.',
       esquema: {
@@ -955,22 +1003,28 @@ export function crearHerramientas({ db, esperas = null, pantallas = null, estado
         required: ['id', 'si'],
       },
       async ejecutar(ctx, { id, si, comentario = null, como_propietario = false }) {
-        if (ctx.decidir('aprobar').decision !== 'permitir' || !ctx.completo) throw new ErrorHerramienta('Solo el Propietario, en su charla, decide pedidos y propuestas.');
         const x = String(id ?? '').trim().toUpperCase();
+        // En el grupo que el Propietario eligió para los ok, decide un Propietario verificado que habla ahí (solo A-n).
+        const enGrupoDeOk = !ctx.completo && ctx.chatId && ctx.chatId === grupoDeAprobaciones(ajustes) && /^A-\d+$/.test(x)
+          && !!db.prepare('SELECT verificada FROM personas WHERE id = ?').get(ctx.personaId ?? -1)?.verificada;
+        if (ctx.decidir('aprobar').decision !== 'permitir' || (!ctx.completo && !enGrupoDeOk)) throw new ErrorHerramienta('Solo el Propietario, en su charla (o en el grupo que eligió para los ok), decide pedidos y propuestas.');
         try {
           if (/^A-\d+$/.test(x)) {
             // El "sí" tiene que venir de un mensaje del Propietario: no de la misma corrida que hizo el pedido.
             const pend = db.prepare('SELECT corrida_id, creada FROM aprobaciones WHERE id = ?').get(x);
             if (pend && pend.corrida_id && pend.corrida_id === ctx.corridaId) throw new ErrorHerramienta(`${x} lo pediste en esta misma corrida: esperá a que el Propietario conteste.`);
             // Y de un mensaje escrito después de que existiera el pedido: un "sí" a otra cosa no aprueba lo que llegó después.
-            const ultimo = db.prepare("SELECT MAX(recibido) AS t FROM mensajes WHERE chat_id = ? AND from_me = 0 AND tipo != 'evento' AND session != 'interno'").get(ctx.chatId)?.t ?? 0;
+            // En un grupo, el mensaje tiene que ser de ese Propietario: lo que diga otra persona no aprueba nada.
+            const ultimo = (enGrupoDeOk
+              ? db.prepare("SELECT MAX(recibido) AS t FROM mensajes WHERE chat_id = ? AND persona_id = ? AND from_me = 0 AND tipo != 'evento' AND session != 'interno'").get(ctx.chatId, ctx.personaId)
+              : db.prepare("SELECT MAX(recibido) AS t FROM mensajes WHERE chat_id = ? AND from_me = 0 AND tipo != 'evento' AND session != 'interno'").get(ctx.chatId))?.t ?? 0;
             if (pend && pend.creada && ultimo < pend.creada) throw new ErrorHerramienta(`${x} llegó después del último mensaje del Propietario: contale qué es en una línea y esperá a que diga que sí a eso.`);
             if (si && como_propietario) {
               const ap = aprobaciones.obtener(x);
               if (ap.accion !== 'rutina' || ap.estado !== 'pendiente') throw new ErrorHerramienta('"como_propietario" es solo para rutinas pendientes.');
               db.prepare('UPDATE rutinas SET ejecuta_como = ? WHERE id = ?').run(ctx.personaId, ap.datos.rutinaId);
             }
-            const a = si ? await aprobaciones.aprobar(x, { personaId: ctx.personaId, donde: 'charla' }) : await aprobaciones.rechazar(x, { personaId: ctx.personaId, donde: 'charla', comentario: comentario ? texto(comentario, 500) : null });
+            const a = si ? await aprobaciones.aprobar(x, { personaId: ctx.personaId, donde: 'charla', chatId: ctx.chatId }) : await aprobaciones.rechazar(x, { personaId: ctx.personaId, donde: 'charla', chatId: ctx.chatId, comentario: comentario ? texto(comentario, 500) : null });
             return `${a.id} ${a.estado}.${a.resultado ? ` ${typeof a.resultado === 'string' ? a.resultado : JSON.stringify(a.resultado)}` : ''} Quien lo pidió recibe el aviso.`;
           }
           if (/^P-\d+$/.test(x)) {

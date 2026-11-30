@@ -12,9 +12,10 @@ export class ErrorAprobacion extends Error {
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 const VIGENCIA_ENLACE = 30 * 60_000;
 
-// `alPedir`: si está, el pedido se lo cuenta el agente a cada Propietario en su chat, con sus palabras (como lo haría
-// un colaborador); devuelve cuántos Propietarios despertó. Sin él (o si no despertó a nadie), va el aviso de texto.
-export function crearAprobaciones({ db, bitacora = null, avisos, salida = null, config = {}, ejecutores = {}, alDecidir = () => {}, alPedir = null, reloj = () => Date.now(), log = console }) {
+// `alPedir`: si está, el pedido se lo cuenta el agente donde lo definió el Propietario (ruta de aprobaciones), con sus
+// palabras (como lo haría un colaborador); devuelve en cuántos chats lo despertó. Sin él (o si no despertó a nadie), va
+// el aviso de texto. `destinatarios`: a qué Propietarios les llegan los links firmados (por defecto, a todos).
+export function crearAprobaciones({ db, bitacora = null, avisos, salida = null, config = {}, ejecutores = {}, alDecidir = () => {}, alPedir = null, destinatarios = null, reloj = () => Date.now(), log = console }) {
   function siguienteId() {
     const r = db.prepare("SELECT MAX(CAST(substr(id, 3) AS INTEGER)) AS n FROM aprobaciones WHERE id LIKE 'A-%'").get();
     return `A-${(r.n ?? 0) + 1}`;
@@ -36,7 +37,7 @@ export function crearAprobaciones({ db, bitacora = null, avisos, salida = null, 
       // Lo pregunta el agente en la charla con el Propietario: sin mensajes aparte.
     } else if (enlace && salida && config.publicUrl) {
       // Un link por Propietario: de un solo uso, vence en 30 minutos y solo sirve para esta aprobación.
-      for (const p of propietarios()) {
+      for (const p of (destinatarios ? destinatarios() : propietarios())) {
         const token = crypto.randomBytes(24).toString('base64url');
         db.prepare('INSERT INTO enlaces (hash, aprobacion_id, persona_id, vence) VALUES (?, ?, ?, ?)').run(sha(token), id, p.id, reloj() + VIGENCIA_ENLACE);
         salida.encolar({ chatId: `${p.telefono}@c.us`, texto: [texto, `Ver el cambio y decidir (vence en 30 min): ${config.publicUrl}/aprobacion/${token}`, respuesta].join('\n\n'), origen: `aprobacion:${id}` });
@@ -58,7 +59,7 @@ export function crearAprobaciones({ db, bitacora = null, avisos, salida = null, 
     return { ...a, datos: json(a.datos, {}) };
   }
 
-  async function decidir(id, { personaId, aprobar, comentario = null, donde = 'panel' }) {
+  async function decidir(id, { personaId, aprobar, comentario = null, donde = 'panel', chatId = null }) {
     const a = obtener(id);
     if (a.estado !== 'pendiente') throw new ErrorAprobacion(`${a.id} ya está ${a.estado}.`, 409);
     let resultado = null;
@@ -74,7 +75,7 @@ export function crearAprobaciones({ db, bitacora = null, avisos, salida = null, 
     db.prepare('UPDATE aprobaciones SET estado = ?, decidida_por = ?, comentario = ?, decidida = ? WHERE id = ?')
       .run(aprobar ? 'aprobada' : 'rechazada', personaId ?? null, comentario, reloj(), a.id);
     auditar(db, aprobar ? 'aprobacion.aprobar' : 'aprobacion.rechazar', { actor: String(personaId ?? ''), detalle: { id: a.id } });
-    const final = { ...a, estado: aprobar ? 'aprobada' : 'rechazada', comentario, resultado, decidida_por: personaId ?? null };
+    const final = { ...a, estado: aprobar ? 'aprobada' : 'rechazada', comentario, resultado, decidida_por: personaId ?? null, decidida_en: chatId };
     bitacora?.anotar({ personaId, pedidaPor: a.pedida_por, chatId: a.chat_origen, donde, resultado: aprobar ? 'aprobado' : 'rechazado', que: `${a.detalle}${comentario ? ` — ${comentario}` : ''}`, ref: a.id });
     try { alDecidir(final); } catch (e) { log.warn('[aprobaciones] alDecidir', e.message); }
     return final;

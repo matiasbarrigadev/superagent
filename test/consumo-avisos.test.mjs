@@ -15,9 +15,9 @@ test('el Propietario ve el consumo en cada corrida; un Colaborador sin el permis
   await escribe(t.nucleo, { telefono: '5491122222222', texto: 'hola' });
   await t.avanzar(46_000);
   const de = (tel) => t.corridas.filter((c) => c.spec.chatId === `${tel}@c.us`).at(-1).spec;
-  assert.match(de('5491111111111').prompt, /Consumo de Claude: .*1 corridas, 51k tokens \(≈ US\$ 0\.42.*contexto de esta conversación: 51k tokens \(se compacta solo al 60%\)/);
+  assert.match(de('5491111111111').prompt, /Consumo de Claude: .*1 corridas, 51k tokens \(≈ US\$ 0\.42.*contexto de esta conversación: 51k tokens \(se compacta solo cerca de los 180 mil tokens\)/);
   assert.ok(de('5491111111111').herramientasGateway.includes('consumo'));
-  assert.equal(de('5491111111111').compactarPct, 60);
+  assert.equal(de('5491111111111').compactarTokens, 180000);
   assert.doesNotMatch(de('5491122222222').prompt, /Consumo de Claude/);
   const rolAna = t.db.prepare('SELECT rol_id FROM personas WHERE id = ?').get(ana).rol_id;
   const p = JSON.parse(t.db.prepare('SELECT permisos FROM roles WHERE id = ?').get(rolAna).permisos);

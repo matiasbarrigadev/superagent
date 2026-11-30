@@ -47,12 +47,18 @@ export function crearConsumo({ db, ajustes, politica, salida = null, avisos = nu
     partes.push(`últimas 5 h: ${l.cincoHoras.corridas} corridas, ${k(l.cincoHoras.entrada + l.cincoHoras.cache + l.cincoHoras.salida)} tokens (≈ US$ ${l.cincoHoras.costo.toFixed(2)} a precio de API)`);
     const gasto = l.porMotor.reduce((s, m) => s + m.costo, 0);
     if (gasto > 0) partes.push(`gasto real por API en 30 días: US$ ${gasto.toFixed(2)} (${l.porMotor.map((m) => `${m.motor} US$ ${m.costo.toFixed(2)}`).join(', ')})`);
-    if (contexto) partes.push(`contexto de esta conversación: ${k(contexto)} tokens (se compacta solo al ${ajustes.num('compactar_pct', 60)}%)`);
+    if (contexto) partes.push(`contexto de esta conversación: ${k(contexto)} tokens (se compacta solo ${comoCompacta()})`);
     return `Consumo de Claude: ${partes.join('; ')}.`;
   }
 
+  /** "cerca de los 180 mil tokens" o "al 60% del contexto". */
+  function comoCompacta() {
+    const t = ajustes.num('compactar_tokens', 0);
+    return t >= 100_000 ? `cerca de los ${Math.round(t / 1000)} mil tokens` : `al ${ajustes.num('compactar_pct', 60)}% del contexto`;
+  }
+
   async function resumen() {
-    return { plan: await delPlan(), local: local(), avisoPct: ajustes.num('aviso_consumo_pct', 80), compactarPct: ajustes.num('compactar_pct', 60) };
+    return { plan: await delPlan(), local: local(), avisoPct: ajustes.num('aviso_consumo_pct', 80), compactarPct: ajustes.num('compactar_pct', 60), compactarTokens: ajustes.num('compactar_tokens', 0), compacta: comoCompacta() };
   }
 
   /** Personas que ven el consumo (y reciben sus avisos): el Propietario y quien tenga el permiso. */
@@ -83,5 +89,5 @@ export function crearConsumo({ db, ajustes, politica, salida = null, avisos = nu
     return null;
   }
 
-  return { linea, resumen, revisar, delPlan, local, destinatarios };
+  return { linea, resumen, revisar, delPlan, local, destinatarios, comoCompacta };
 }
