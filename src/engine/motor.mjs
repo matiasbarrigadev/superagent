@@ -425,10 +425,20 @@ export function crearMotor({
       const filas = db.prepare(`SELECT m.*, p.nombre AS nombre_persona FROM mensajes m LEFT JOIN personas p ON p.id = m.persona_id
         WHERE m.chat_id = ? AND m.procesado = 0 AND m.from_me = 0 ORDER BY m.seq`).all(chatId);
       if (!filas.length) return;
-      const primero = filas[0];
+      // Un pedido de ok que ya se decidió (por ejemplo, mientras Claude estaba sin cupo) no despierta al agente.
+      const vencidos = filas.filter((f) => f.tipo === 'evento' && pedidoYaDecidido(f));
+      if (vencidos.length) marcar(vencidos.map((f) => f.seq), 1);
+      const vivas = filas.filter((f) => !vencidos.includes(f));
+      if (!vivas.length) return;
+      const primero = vivas[0];
       const propio = (f) => f.tipo === 'evento' && ES_DESPERTAR_PROPIO.test(f.remitente ?? '');
-      // Una tanda = una persona; las rutinas y entradas corren solas.
-      const tanda = propio(primero) ? [primero] : filas.filter((f) => f.persona_id === primero.persona_id && !propio(f));
+      // Una tanda = una persona; las rutinas y entradas corren solas. En un chat directo, los avisos del gateway que se
+      // juntaron (pedidos, consultas, resultados) van en la misma corrida que los mensajes de la persona.
+      const persona = !esGrupo(chatId) && primero.tipo === 'evento' && !propio(primero)
+        ? (vivas.find((f) => f.tipo !== 'evento' && f.persona_id)?.persona_id ?? primero.persona_id)
+        : primero.persona_id;
+      const tanda = propio(primero) ? [primero]
+        : vivas.filter((f) => !propio(f) && (f.persona_id === persona || (!esGrupo(chatId) && f.tipo === 'evento')));
       // Si llegó un adjunto, se espera a que el gateway lo pase a texto (como mucho 3 minutos).
       const ahora = reloj();
       const adjuntoPendiente = tanda.some((m) => m.tiene_adjunto && ahora - m.recibido < 180_000
@@ -440,14 +450,14 @@ export function crearMotor({
         const para = await esParaElAgente(chatId, tanda);
         if (!para) {
           marcar(tanda.map((m) => m.seq), 1);
-          if (filas.length > tanda.length) programar(chatId, reloj(), 0);
+          if (vivas.length > tanda.length) programar(chatId, reloj(), 0);
           return;
         }
       }
       const tipo = origen?.startsWith('rutina:') ? 'rutina' : 'orquestador';
       const rutina = tipo === 'rutina' ? db.prepare('SELECT * FROM rutinas WHERE id = ?').get(Number(origen.split(':')[1])) : null;
-      await correr({ tipo, chatId, personaId: primero.persona_id, mensajes: tanda, rutina, origen });
-      if (filas.length > tanda.length) programar(chatId, reloj(), 0);
+      await correr({ tipo, chatId, personaId: persona, mensajes: tanda, rutina, origen });
+      if (vivas.length > tanda.length) programar(chatId, reloj(), 0);
     } finally {
       corriendo.delete(chatId);
     }
@@ -547,6 +557,21 @@ Archivos listos para mandar con enviar_archivo: ${listos.join(', ')}` : ''}`, or
     despertar({ chatId, personaId: Number(ajustes.get('propietario_persona')) || null, texto: lineas.join(String.fromCharCode(10)), origen: 'entorno' });
   }
 
+  /** "[pedido A-n] …" de una aprobación que ya no está pendiente. */
+  function pedidoYaDecidido(f) {
+    const x = /^aprobacion:(A-\d+)$/.exec(String(f.remitente ?? ''));
+    if (!x || !String(f.cuerpo ?? '').startsWith(`[pedido ${x[1]}]`)) return false;
+    const a = db.prepare('SELECT estado FROM aprobaciones WHERE id = ?').get(x[1]);
+    return !!a && a.estado !== 'pendiente';
+  }
+
+  /** Orden cuando no hay lugar para todos: 0 = escribió un Propietario; 1 = escribió otra persona; 2 = solo avisos. */
+  function prioridad(chatId) {
+    const filas = db.prepare("SELECT persona_id FROM mensajes WHERE chat_id = ? AND procesado = 0 AND from_me = 0 AND tipo != 'evento'").all(chatId);
+    if (!filas.length) return 2;
+    return filas.some((f) => f.persona_id && politica.para({ personaId: f.persona_id }).decidir('aprobar').decision === 'permitir') ? 0 : 1;
+  }
+
   function tick() {
     const ahora = reloj();
     if (pausada()) { salida.procesar().catch(() => {}); return; }
@@ -555,8 +580,9 @@ Archivos listos para mandar con enviar_archivo: ${listos.join(', ')}` : ''}`, or
     const bloqueado = bloqueo && ahora < bloqueo.hasta;
     if (!bloqueado) {
       const maxCorridas = Math.max(1, ajustes.num('max_corridas', 3));
-      for (const [chatId, p] of pendientes) {
-        if (p.listoEn > ahora || corriendo.has(chatId)) continue;
+      const listos = [...pendientes].filter(([chatId, p]) => p.listoEn <= ahora && !corriendo.has(chatId)).map(([chatId]) => chatId);
+      if (listos.length > maxCorridas - corriendo.size) listos.sort((a, b) => prioridad(a) - prioridad(b));
+      for (const chatId of listos) {
         if (corriendo.size >= maxCorridas) break;
         pendientes.delete(chatId);
         lanzar(correrChat(chatId));
