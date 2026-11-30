@@ -138,3 +138,29 @@ test('compactación: por defecto cerca de 180 mil tokens (ventana fija de Claude
   assert.equal(porPct.CLAUDE_CODE_AUTO_COMPACT_WINDOW, undefined);
   assert.equal(porPct.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, '60');
 });
+
+test('las consultas del equipo siguen la misma ruta: solo a los elegidos o una vez en el grupo', async () => {
+  const { t, socio } = montar((spec) => (spec.prompt.includes('una duda') ? [{ herramienta: 'preguntar_al_propietario', args: { pregunta: '¿Puedo mover la reunión?' } }] : []));
+  const consulta = (chat) => eventos(t, chat).filter((e) => e.startsWith('[consulta de'));
+  t.nucleo.rutaAprobaciones.guardar({ modo: 'personas', personas: [socio] });
+  await escribe(t.nucleo, { telefono: '5491122222222', texto: 'tengo una duda' });
+  await t.avanzar(46_000);
+  assert.equal(consulta(SOCIO).length, 1);
+  assert.equal(consulta(DUENA).length, 0, 'a Dueña no se le pregunta');
+
+  t.nucleo.rutaAprobaciones.guardar({ modo: 'grupo', chatId: G });
+  await escribe(t.nucleo, { telefono: '5491122222222', texto: 'tengo una duda más' });
+  await t.avanzar(46_000);
+  assert.match(consulta(G).at(-1), /se plantean en este grupo/);
+  assert.equal(consulta(SOCIO).length, 1);
+
+  // Si la consulta sale del mismo grupo, se pregunta ahí: no se despierta a nadie más ni se vuelve a despertar el grupo.
+  const antes = consulta(G).length;
+  await escribe(t.nucleo, { telefono: '5491122222222', texto: 'tengo una duda acá', grupo: G, mencion: true });
+  await t.avanzar(46_000);
+  assert.equal(consulta(G).length, antes);
+  const r = t.corridas.filter((c) => c.spec.chatId === G).at(-1).resultados.find((x) => x.herramienta === 'preguntar_al_propietario');
+  assert.match(JSON.stringify(r.r), /planteáselo acá/);
+  assert.equal(consulta(DUENA).length + consulta(SOCIO).length, 1);
+  t.limpiar();
+});

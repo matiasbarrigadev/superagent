@@ -103,6 +103,17 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
     return duenos.length;
   }
   /**
+   * Pedidos de ok y consultas del equipo: se despierta al agente donde lo eligió el Propietario (ruta de aprobaciones),
+   * no en el privado de cada Propietario. `excepto`: el chat de donde sale (no se lo vuelve a despertar ahí).
+   */
+  function despertarSegunRuta({ origen, texto, textoGrupo = texto, excepto = null }) {
+    if (!ref.motor) return 0;
+    const d = rutaAprobaciones.destinos();
+    const chats = d.chats.filter((c) => c.chatId !== excepto);
+    for (const c of chats) ref.motor.despertar({ ...c, origen, texto: d.modo === 'grupo' ? textoGrupo : texto });
+    return chats.length;
+  }
+  /**
    * A quien el Propietario da de alta se lo agenda en el teléfono del número principal (como haría una persona). WAHA
    * pide repetirlo para que sincronice; si falla, no pasa nada.
    */
@@ -200,12 +211,11 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
         const faltan = conectores.fueraDeAlcance({ rol });
         if (faltan.length) nota = ` (Ojo: el rol ${rol.nombre} no tiene ${faltan.join(', ')}. Si esto los necesita, ofrecé aprobarlo para que corra con los permisos del Propietario (decidir con como_propietario, solo rutinas) o habilitar el conector para ese rol.)`;
       }
-      const d = rutaAprobaciones.destinos();
-      const texto = d.modo === 'grupo'
-        ? `[pedido ${id}] ${de} necesita el ok de un Propietario para esto: ${detalle}${nota} Los ok se piden en este grupo: pedilo acá, una vez y en simple. Vale solo si lo aprueba un Propietario desde su número ("dale ${id}" o un sí claro a esto); no cuenta lo que diga otra persona del grupo.`
-        : `[pedido ${id}] ${de} necesita tu ok para esto: ${detalle}${nota}`;
-      for (const c of d.chats) ref.motor.despertar({ ...c, origen: `aprobacion:${id}`, texto });
-      return d.chats.length;
+      return despertarSegunRuta({
+        origen: `aprobacion:${id}`,
+        texto: `[pedido ${id}] ${de} necesita tu ok para esto: ${detalle}${nota}`,
+        textoGrupo: `[pedido ${id}] ${de} necesita el ok de un Propietario para esto: ${detalle}${nota} Los ok se piden en este grupo: pedilo acá, una vez y en simple. Vale solo si lo aprueba un Propietario desde su número ("dale ${id}" o un sí claro a esto); no cuenta lo que diga otra persona del grupo.`,
+      });
     },
     alDecidir: (a) => {
       // Donde se preguntó y no se decidió ahí: ya está resuelto, que no lo vuelvan a preguntar.
@@ -290,7 +300,7 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
       esperas: esperas.listar(),
     };
   }
-  const herramientas = crearHerramientas({ db, rutaAprobaciones, esperas, pantallas, estadoEntorno, disco, rutinas, motores, cuentaCodex, numeros, paquetes, despertarPropietarios, panel: (o) => (ref.panel ? ref.panel(o) : Promise.reject(new Error('El panel no está disponible.'))), waha, apps, publicUrl: config.publicUrl, bitacora, consumo, salida, ajustes, memoria, entorno, avisos, aprobaciones, propuestas, archivos, aislamiento: ais, conectores, repos, github, publicador, sesiones, chatDePersona, despertarSalida: () => salida.procesar().catch(() => {}), reloj });
+  const herramientas = crearHerramientas({ db, rutaAprobaciones, despertarSegunRuta, esperas, pantallas, estadoEntorno, disco, rutinas, motores, cuentaCodex, numeros, paquetes, despertarPropietarios, panel: (o) => (ref.panel ? ref.panel(o) : Promise.reject(new Error('El panel no está disponible.'))), waha, apps, publicUrl: config.publicUrl, bitacora, consumo, salida, ajustes, memoria, entorno, avisos, aprobaciones, propuestas, archivos, aislamiento: ais, conectores, repos, github, publicador, sesiones, chatDePersona, despertarSalida: () => salida.procesar().catch(() => {}), reloj });
   const mcp = crearServidorMcp({ herramientas, version, log });
   const armador = crearArmador({ db, config, politica, ajustes, memoria, entorno, consumo, disco, rutinas, avisos, aislamiento: ais, conectores, roles, numeros });
   const ej = ejecutar ?? crearEjecutorComun({ adaptadores, aislamiento: ais, log });

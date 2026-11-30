@@ -1,4 +1,5 @@
-// A quién le llegan los pedidos de aprobación (A-n). Lo define un Propietario conversando, con ficha y confirmación.
+// A quién le llegan los pedidos de aprobación (A-n) y las consultas del equipo. Lo define un Propietario conversando,
+// con ficha y confirmación.
 // - todos (por defecto): el agente se lo cuenta a cada Propietario en su privado.
 // - personas: solo a los Propietarios elegidos, en su privado.
 // - grupo: una sola vez, en un grupo; ahí decide cualquier Propietario que conteste desde su número.
@@ -90,12 +91,12 @@ export function crearRutaAprobaciones({ db, ajustes }) {
 
   function describir(r = leerRuta(ajustes)) {
     const nombres = (ids) => propietarios().filter((p) => ids.includes(p.id)).map((p) => p.nombre ?? `+${p.telefono}`).join(', ');
-    if (r.modo === 'personas') return `Los pedidos de ok se le hacen solo a: ${nombres(r.personas ?? []) || '(nadie válido: vuelve a todos)'}, por privado.`;
+    if (r.modo === 'personas') return `Los pedidos de ok y las consultas del equipo se le hacen solo a: ${nombres(r.personas ?? []) || '(nadie válido: vuelve a todos)'}, por privado.`;
     if (r.modo === 'grupo') {
       const g = grupo(r.chatId);
-      return `Los pedidos de ok se hacen una sola vez en el grupo "${g?.nombre ?? r.chatId}"${g?.activo ? '' : ' (no está activo: vuelve a todos)'}; ahí decide cualquier Propietario que conteste ("dale A-n" o un sí claro), nadie más. Todo lo que se pide queda a la vista del grupo.`;
+      return `Los pedidos de ok y las consultas del equipo se hacen una sola vez en el grupo "${g?.nombre ?? r.chatId}"${g?.activo ? '' : ' (no está activo: vuelve a todos)'}; ahí decide cualquier Propietario que conteste ("dale A-n" o un sí claro), nadie más. Todo lo que se pide queda a la vista del grupo.`;
     }
-    return 'Los pedidos de ok se le hacen a cada Propietario por privado (todos).';
+    return 'Los pedidos de ok y las consultas del equipo se le hacen a cada Propietario por privado (todos).';
   }
 
   const guardar = (r) => ajustes.set(CLAVE, JSON.stringify(r));

@@ -30,7 +30,8 @@ como cualquier cosa que no se puede deshacer.
 Un pedido de otra persona (A-n) se aprueba con un mensaje del Propietario escrito **después** de que llegó el
 pedido. Un "sí" a otra pregunta no aprueba lo que llegó más tarde: el agente lo cuenta y espera la respuesta a eso.
 
-**A quién se le piden los ok.** Lo decide un Propietario conversando con el agente (con ficha y confirmación):
+**A quién se le piden los ok (y las consultas del equipo).** Lo decide un Propietario conversando con el agente (con
+ficha y confirmación). Vale igual para los pedidos de ok y para las consultas que el agente le hace al Propietario:
 
 - **todos** (por defecto): el agente se lo cuenta a cada Propietario por privado;
 - **personas**: solo a los Propietarios elegidos ("las aprobaciones mandáselas solo a Simón");

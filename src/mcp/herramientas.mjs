@@ -67,7 +67,7 @@ export const rutaPanelPermitida = (ruta, metodo = 'GET') => !PANEL_FUERA.some((r
   // Los motores y el disco se cambian con sus herramientas (ficha y confirmación en otro mensaje).
   && !(metodo !== 'GET' && /^\/api\/(motores|disco)(\/|$)/.test(ruta));
 
-export function crearHerramientas({ db, rutaAprobaciones = null, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
+export function crearHerramientas({ db, rutaAprobaciones = null, despertarSegunRuta = null, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
   const publicarAhora = (d, o) => publicador.publicarAhora(d, o);
   const activarInstrucciones = (v, quien) => publicador.activarInstrucciones(v, quien);
   const politicaDe = (ctx, accion) => {
@@ -437,8 +437,17 @@ export function crearHerramientas({ db, rutaAprobaciones = null, esperas = null,
         const p = ctx.personaId ? db.prepare('SELECT nombre, telefono FROM personas WHERE id = ?').get(ctx.personaId) : null;
         const quien = p ? `${p.nombre ?? 'Sin nombre'}${p.telefono ? ` (+${p.telefono})` : ''}` : 'alguien';
         const enGrupo = esGrupo(ctx.chatId) ? ' en un grupo' : '';
-        // Se la cuenta el agente a cada Propietario con sus palabras; si no hay a quién, va el aviso de texto.
-        const despertados = despertarPropietarios?.({ origen: `consulta:${ctx.chatId}`, texto: `[consulta de ${quien}${enGrupo}] ${q}` }) ?? 0;
+        // Ya está en el grupo donde se consultan estas cosas: se pregunta ahí mismo, sin despertar a nadie más.
+        if (ctx.chatId && ctx.chatId === grupoDeAprobaciones(ajustes)) {
+          avisos.alPropietario(`Consulta de ${quien}${enGrupo}: ${q}`, { tipo: 'consulta', chatOrigen: ctx.chatId, personaOrigen: ctx.personaId, whatsapp: false });
+          return 'Este es el grupo donde los Propietarios eligieron que se consulten estas cosas: planteáselo acá, una vez y en simple. Vale la respuesta de un Propietario, no la de otra persona.';
+        }
+        // Se la cuenta el agente donde lo eligió el Propietario (como los pedidos de ok); si no hay a quién, va el aviso.
+        const textoConsulta = `[consulta de ${quien}${enGrupo}] ${q}`;
+        const despertados = despertarSegunRuta
+          ? despertarSegunRuta({ origen: `consulta:${ctx.chatId}`, texto: textoConsulta, excepto: ctx.chatId,
+            textoGrupo: `${textoConsulta} Las consultas se plantean en este grupo: planteala acá, una vez y en simple. Vale la respuesta de un Propietario, no la de otra persona; cuando conteste, respondele a quien preguntó.` })
+          : despertarPropietarios?.({ origen: `consulta:${ctx.chatId}`, texto: textoConsulta }) ?? 0;
         avisos.alPropietario(`Consulta de ${quien}${enGrupo}: ${q}`, { tipo: 'consulta', chatOrigen: ctx.chatId, personaOrigen: ctx.personaId, whatsapp: !despertados });
         return 'Le pregunté al Propietario. Decile a la persona que lo consultás y que le vas a avisar.';
       },
@@ -950,7 +959,7 @@ export function crearHerramientas({ db, rutaAprobaciones = null, esperas = null,
     },
 
     aprobaciones: {
-      descripcion: 'Solo el Propietario: a quién y dónde se le piden los ok de los pedidos de otras personas (A-n). "todos" (por defecto): a cada Propietario por privado. "personas": solo a los Propietarios que diga (por ejemplo "mandáselas solo a Simón"). "grupo": una sola vez en un grupo (el que diga, o este si lo pide acá), donde aprueba cualquier Propietario que conteste desde su número. Cualquier Propietario puede seguir decidiendo desde su privado o el panel. Con ficha y confirmación: primero mostrale cómo queda y, si confirma en un mensaje nuevo, repetí con confirmado: true.',
+      descripcion: 'Solo el Propietario: a quién y dónde se le piden los ok de los pedidos de otras personas (A-n) y las consultas del equipo. "todos" (por defecto): a cada Propietario por privado. "personas": solo a los Propietarios que diga (por ejemplo "mandáselas solo a Simón"). "grupo": una sola vez en un grupo (el que diga, o este si lo pide acá), donde aprueba cualquier Propietario que conteste desde su número. Cualquier Propietario puede seguir decidiendo desde su privado o el panel. Con ficha y confirmación: primero mostrale cómo queda y, si confirma en un mensaje nuevo, repetí con confirmado: true.',
       esquema: {
         type: 'object',
         properties: {
