@@ -7,7 +7,7 @@ import { PERMISOS, enPalabras } from '../roles/permisos.mjs';
 import { zonaValida, proxima } from '../rutinas/cron.mjs';
 import { SECCIONES } from '../servicios/memoria.mjs';
 import { auditar } from '../db/index.mjs';
-import { json } from '../util.mjs';
+import { json, claveWa } from '../util.mjs';
 import { CATALOGO } from '../conectores/servicio.mjs';
 import { CLAVES_PROVEEDOR } from '../engine/opencode.mjs';
 import { montarActividad } from './actividad.mjs';
@@ -194,9 +194,9 @@ export function montarPanel(app, { db, nucleo, config, cuerpo }) {
 
   const telefonoDe = (ch) => (ch.tipo === 'directo' && /^\d+@c\.us$/.test(ch.id) ? ch.id.split('@')[0] : null);
   /** Para la lista: lo que mandó el agente sin texto (encuesta, ubicación, contacto), en una línea. */
-  const qEspecial = db.prepare("SELECT tipo, contenido FROM salida WHERE chat_id = ? AND (waha_id = ? OR waha_id LIKE '%\\_' || ? ESCAPE '\\') AND tipo IN ('encuesta', 'ubicacion', 'contacto')");
+  const qEspecial = db.prepare("SELECT tipo, contenido FROM salida WHERE chat_id = ? AND (waha_id = ? OR instr(waha_id, '_' || ?) > 0) AND tipo IN ('encuesta', 'ubicacion', 'contacto')");
   function textoEspecial(chatId, id) {
-    const s = qEspecial.get(chatId, String(id), String(id).split('_').pop());
+    const s = qEspecial.get(chatId, String(id), claveWa(id));
     if (!s) return null;
     let d = {};
     try { d = JSON.parse(s.contenido); } catch {}
@@ -239,8 +239,9 @@ export function montarPanel(app, { db, nucleo, config, cuerpo }) {
         a.id AS adj_id, a.tipo AS adj_tipo, a.mime AS adj_mime, a.nombre AS adj_nombre, a.tamano AS adj_tamano, a.estado AS adj_estado, a.texto AS adj_texto
       FROM mensajes m LEFT JOIN personas p ON p.id = m.persona_id LEFT JOIN adjuntos a ON a.id = (SELECT MIN(id) FROM adjuntos WHERE mensaje_seq = m.seq)
       WHERE m.chat_id = ? AND m.seq > ? AND m.tipo != 'evento' ORDER BY m.seq DESC LIMIT 300`).all(chatId, desde).reverse();
-    // Reacciones de la charla, por mensaje (se cruzan por el id final de WhatsApp, que es igual en todos los motores).
-    const corto = (id) => String(id ?? '').split('_').pop();
+    // Reacciones de la charla, por mensaje (se cruzan por la clave de WhatsApp, que es igual en todos los motores; en
+    // grupos el id termina en quien escribió, así que no sirve el último tramo).
+    const corto = claveWa;
     const reacciones = new Map();
     for (const r of db.prepare("SELECT mensaje_id, de, emoji FROM reacciones WHERE chat_id = ? AND emoji != ''").all(chatId)) {
       const k = corto(r.mensaje_id);

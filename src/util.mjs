@@ -47,4 +47,14 @@ export function json(texto, porDefecto = null) {
 }
 
 export const esGrupo = (jid) => /@g\.us$/.test(String(jid ?? ''));
+
+/**
+ * La clave de un mensaje de WhatsApp dentro de su id serializado: "true_<chat>_<clave>" o, en grupos,
+ * "false_<grupo>_<clave>_<participante>". En grupos lo último es quien escribió, no el mensaje: cruzar por ahí junta
+ * todos los mensajes de esa persona.
+ */
+export function claveWa(id) {
+  const p = String(id ?? '').split('_');
+  return (p[0] === 'true' || p[0] === 'false') && p.length >= 3 ? p[2] : p.at(-1);
+}
 export const esPanel = (jid) => String(jid ?? '').startsWith('panel:');

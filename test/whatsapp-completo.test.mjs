@@ -209,3 +209,22 @@ test('la bandeja muestra la encuesta del agente con sus votos (el último voto d
   assert.deepEqual([ubi.titulo, ubi.latitud], ['Oficina', -34.6]);
   t.limpiar();
 });
+
+test('en un grupo, una reacción se muestra solo en su mensaje (no en todos los de esa persona)', async () => {
+  const t = armar({ guion: () => [] });
+  await entrarComoPropietario(t);
+  const G = '120363000000000055@g.us';
+  t.db.prepare("INSERT INTO chats (id, tipo, cliente_id, activo, nombre, creado) VALUES (?, 'grupo', 1, 1, 'Equipo', 0)").run(G);
+  // Ids de grupo como los de WAHA: <bool>_<grupo>_<clave>_<participante>.
+  const ins = t.db.prepare("INSERT INTO mensajes (session, id, chat_id, remitente, from_me, tipo, cuerpo, ts, procesado, recibido) VALUES ('default', ?, ?, '999@lid', 0, 'chat', ?, 1, 1, ?)");
+  ins.run(`false_${G}_AAA111_999@lid`, G, 'uno', 1);
+  ins.run(`false_${G}_BBB222_999@lid`, G, 'dos', 2);
+  ins.run(`false_${G}_CCC333_999@lid`, G, 'tres', 3);
+  await t.nucleo.ingesta({ event: 'message.reaction', session: 'default', payload: { id: 'r1', from: G, participant: '888@lid', fromMe: false, reaction: { text: '😂', messageId: `false_${G}_BBB222_999@lid` } } });
+  // El mismo mensaje visto con otro prefijo también se encuentra por su clave.
+  await t.nucleo.ingesta({ event: 'message.reaction', session: 'default', payload: { id: 'r2', from: G, participant: '777@lid', fromMe: false, reaction: { text: '👍', messageId: `true_${G}_BBB222_999@lid` } } });
+  const r = await t.pedir('GET', `/api/inbox/mensajes?chat=${encodeURIComponent(G)}`);
+  const porTexto = Object.fromEntries(r.json.mensajes.map((m) => [m.cuerpo, m.reacciones.map((x) => x.emoji)]));
+  assert.deepEqual(porTexto, { uno: [], dos: ['😂', '👍'], tres: [] });
+  t.limpiar();
+});

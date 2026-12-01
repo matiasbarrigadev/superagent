@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { soloDigitos, mismoTelefono, telefonoDeJid, esGrupo } from '../util.mjs';
+import { soloDigitos, mismoTelefono, telefonoDeJid, esGrupo, claveWa } from '../util.mjs';
 import { moverChat } from './unificar.mjs';
 
 export function verificarHmac(clave, firma, crudo) {
@@ -181,8 +181,9 @@ export function crearIngesta({ db, waha = null, numeros = null, config = {}, aju
   }
 
   /** Un mensaje guardado por su id de WhatsApp (completo, o solo la parte final, como lo mandan algunos motores). */
-  const qMensaje = db.prepare("SELECT seq, chat_id, from_me, cuerpo FROM mensajes WHERE id = ? OR id LIKE '%\\_' || ? ESCAPE '\\' ORDER BY seq DESC LIMIT 1");
-  const idCorto = (id) => String(id ?? '').split('_').pop();
+  // Por id exacto o por la clave del mensaje (el prefijo true/false puede cambiar según quién lo vio).
+  const qMensaje = db.prepare("SELECT seq, chat_id, from_me, cuerpo FROM mensajes WHERE id = ? OR instr(id, '_' || ?) > 0 ORDER BY seq DESC LIMIT 1");
+  const idCorto = claveWa;
   const buscarMensaje = (id) => (id ? qMensaje.get(String(id), idCorto(id)) : null);
 
   /** Reacciones, ediciones, borrados y votos de encuestas. */
@@ -216,7 +217,7 @@ export function crearIngesta({ db, waha = null, numeros = null, config = {}, aju
     const idEncuesta = p.poll?.id ?? p.vote?.pollId;
     let encuesta = buscarMensaje(idEncuesta);
     if (!encuesta && idEncuesta) {
-      const s = db.prepare("SELECT chat_id, contenido FROM salida WHERE tipo = 'encuesta' AND (waha_id = ? OR waha_id LIKE '%\\_' || ? ESCAPE '\\')").get(String(idEncuesta), idCorto(idEncuesta));
+      const s = db.prepare("SELECT chat_id, contenido FROM salida WHERE tipo = 'encuesta' AND (waha_id = ? OR instr(waha_id, '_' || ?) > 0)").get(String(idEncuesta), idCorto(idEncuesta));
       if (s) { let d = {}; try { d = JSON.parse(s.contenido); } catch {} encuesta = { chat_id: s.chat_id, from_me: 1, cuerpo: `${d.pregunta ?? ''} (${(d.opciones ?? []).join(' / ')})` }; }
     }
     if (!encuesta || !encuesta.from_me) return 'ignorado';
