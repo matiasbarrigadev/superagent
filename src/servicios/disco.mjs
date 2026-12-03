@@ -114,6 +114,9 @@ export function crearDisco({ db, config, ajustes, aislamiento = null, avisos = n
     if (aislamiento) {
       for (const t of db.prepare("SELECT id, fin FROM trabajos WHERE estado IN ('terminado', 'fallido') AND fin IS NOT NULL AND fin < ?").all(ahora - DIA)) {
         const r = aislamiento.rutas(`trabajo:${t.id}`);
+        // Los trabajos de un Propietario corren en su entorno, cada uno en su subcarpeta.
+        const propia = aislamiento.rutas('propietario', t.id).propia;
+        if (propia && fs.existsSync(propia)) acciones.push(`carpeta del trabajo ${t.id} (${legible(borrar(propia))})`);
         if (!fs.existsSync(r.base)) continue;
         if (!simular) { try { aislamiento.matarProcesos?.(aislamiento.usuarioDe(`trabajo:${t.id}`)); } catch {} }
         acciones.push(`carpeta del trabajo ${t.id} (${legible(borrar(r.base))})`);

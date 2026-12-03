@@ -214,15 +214,16 @@ capas. El cambio se guarda recién cuando lo confirmás en un mensaje aparte.
 
 - Cada instalación usa la suscripción de Claude de su Propietario, con el binario oficial de Claude Code sin
   modificar. Revisá los términos de Anthropic para tu caso de uso.
-- **El modo completo es poderoso a propósito.** Solo corre en el chat directo del Propietario (o el panel), nunca
-  por webhooks de entrada. Si una página o un archivo le inyecta instrucciones, el agente tiene terminal; por eso
+- **El modo completo es poderoso a propósito.** Corre en todo lo que pide o aprueba un Propietario identificado
+  por el canal (su número verificado de WhatsApp o su sesión del panel): su chat, un grupo, un trabajo en segundo
+  plano o una sesión de proyecto que lanzó. Nunca por webhooks de entrada, y nunca por lo que pide otra persona,
+  aunque cite al Propietario. Si alguien suplanta el WhatsApp de un Propietario, tiene lo mismo que él: protegé esos
+  números (verificación en dos pasos de WhatsApp). Si una página o un archivo le inyecta instrucciones, el agente tiene terminal; por eso
   escribirle a un número desconocido siempre necesita tu "sí" en un mensaje nuevo, y los demás roles no tienen
   Bash salvo que se lo des.
-- **Variables "también en grupos y trabajos".** En *Conexiones → Variables de entorno* podés habilitar una variable
-  para que el agente la use cuando vos se lo pedís en un grupo, en otra charla o en un trabajo en segundo plano (por
-  ejemplo, publicar lo que aprueba el equipo). Solo entra en lo que pedís vos, nunca en lo que pide otra persona, pero
-  en un grupo otros pueden intentar convencer al agente: usá tokens de permisos mínimos (un solo repositorio, un
-  solo proyecto) y revocables.
+- **En un grupo manda quien escribe.** Lo que escribe un Propietario corre con todo su entorno; lo que escriben los
+  demás, con su rol. Otros pueden intentar convencer al agente con lo que escriben ahí: el agente lo trata como
+  contexto, pero preferí tokens de permisos mínimos (un solo repositorio, un solo proyecto) y revocables.
 - La salida de red de las corridas no está filtrada. Dale terminal solo a gente de confianza y rotá el token de
   Claude (*Inicio → Claude → Desconectar*) si sospechás una fuga.
 - Recuperación de acceso: contraseña + TOTP, códigos de recuperación, código por WhatsApp, y

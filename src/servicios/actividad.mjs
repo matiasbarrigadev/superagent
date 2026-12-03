@@ -4,10 +4,15 @@
 // tenga forma de token, se recortan las salidas y no se guarda el contenido de archivos sensibles.
 import { tachar } from '../codigo/procedimiento.mjs';
 import { tacharTokens } from './esperas.mjs';
+import { auditar } from '../db/index.mjs';
 
 const MAX_DETALLE = 1500;
 const DIAS = 30;
 const SENSIBLE = /(^|\/)(\.env[^/]*|\.netrc|\.npmrc|\.pypirc|credentials?(\.json)?|secrets?\b[^/]*|[^/]*\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)[^/]*|hosts\.yml|auth\.json|access-token|\.git-credentials)$/i;
+
+// Comandos irreversibles o hacia afuera: quedan en la auditoría (que no se poda) con quién pidió la corrida.
+const IRREVERSIBLE = /\bgit\s+push\b|\bgh\s+(pr\s+merge|release\s+create|repo\s+delete)\b|\b(vercel|netlify|railway|fly|wrangler|firebase)\b[^\n|;&]*(\bdeploy\b|\bup\b|--prod\b|\bpublish\b)|\bnpm\s+publish\b|\brm\s+-[a-z]*r[a-z]*f|\bdrop\s+(table|database)\b/i;
+export const esIrreversible = (comando) => IRREVERSIBLE.test(String(comando ?? ''));
 
 const corto = (t, n = 80) => { const s = String(t ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 const base = (p) => String(p ?? '').split(/[\\/]/).pop();
@@ -115,6 +120,12 @@ export function crearActividad({ db, entorno = null, reloj = () => Date.now(), l
         if (paso.ref) abiertas.set(paso.ref, { sensible: SENSIBLE.test(String(ruta)), corrida: corridaId });
         const entrada = paso.entrada && Object.keys(paso.entrada).length ? JSON.stringify(paso.entrada, null, 1) : '';
         fila = { tipo: 'herramienta', nombre: paso.nombre ?? null, titulo: limpiar(d.titulo, 200), categoria: d.tipo, detalle: entrada ? limpiar(entrada) : null, resumen: d.resumen ? limpiar(d.resumen, 300) : null, error: 0, ref: paso.ref ?? null };
+        const comando = paso.entrada?.command ?? paso.entrada?.cmd ?? null;
+        if (comando && esIrreversible(comando)) {
+          const c = db.prepare('SELECT c.persona_id, c.persona_origen, c.chat_id, c.tipo, c.trabajo_id, c.rol FROM corridas c WHERE c.id = ?').get(corridaId);
+          auditar(db, 'accion.irreversible', { actor: String(c?.persona_origen ?? c?.persona_id ?? ''), rol: c?.rol ?? null,
+            detalle: { corrida: corridaId, chat: c?.chat_id ?? null, tipo: c?.tipo ?? null, trabajo: c?.trabajo_id ?? null, comando: limpiar(String(comando), 500) } });
+        }
       } else if (paso.tipo === 'resultado') {
         const a = paso.ref ? abiertas.get(paso.ref) : null;
         if (paso.ref) abiertas.delete(paso.ref);

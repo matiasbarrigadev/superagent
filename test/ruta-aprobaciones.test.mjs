@@ -86,19 +86,19 @@ test('en el grupo de los ok: se pregunta una vez ahí; aprueba un Propietario, n
   t.limpiar();
 });
 
-test('en el grupo de los ok: "@agente dale A-n" de un Propietario vale; en otro grupo, no', async () => {
+test('"dale A-n" de un Propietario verificado vale en cualquier grupo; de otra persona, en ninguno', async () => {
   const { t } = montar();
   const OTRO = '120363000000000066@g.us';
   t.db.prepare("INSERT INTO chats (id, tipo, cliente_id, activo, nombre, creado) VALUES (?, 'grupo', 1, 1, 'Otro', 0)").run(OTRO);
   t.nucleo.rutaAprobaciones.guardar({ modo: 'grupo', chatId: G });
   await pedir(t);
-  await escribe(t.nucleo, { telefono: '5491111111111', texto: 'dale A-1', grupo: OTRO });
+  await escribe(t.nucleo, { telefono: '5491122222222', texto: 'dale A-1', grupo: OTRO });
   await t.avanzar(5_000);
   assert.equal(t.db.prepare("SELECT estado FROM aprobaciones WHERE id = 'A-1'").get().estado, 'pendiente');
-  await escribe(t.nucleo, { telefono: '5491111111111', texto: 'dale A-1', grupo: G, mencion: true });
+  await escribe(t.nucleo, { telefono: '5491111111111', texto: '@agente dale A-1', grupo: OTRO });
   await t.avanzar(5_000);
   assert.equal(t.db.prepare("SELECT estado FROM aprobaciones WHERE id = 'A-1'").get().estado, 'aprobada');
-  assert.ok(t.waha.enviados.some((e) => e.chatId === G && /Listo: A-1 aprobada/.test(e.texto)));
+  assert.ok(t.waha.enviados.some((e) => e.chatId === OTRO && /Listo: A-1 aprobada/.test(e.texto)));
   t.limpiar();
 });
 

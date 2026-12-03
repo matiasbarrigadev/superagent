@@ -35,6 +35,16 @@ export function correrGit(args, { cwd, env = {}, usuario = null, timeoutMs = 300
 
 const RAMA_VALIDA = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,100}$/;
 
+/**
+ * Nombre de rama para una funcionalidad ("Checkout nuevo" → "checkout-nuevo"). Las ramas van por función, no por quién
+ * lo pidió ni desde qué chat: el mismo nombre lleva al mismo lugar. Sin nombre usable, la de por defecto.
+ */
+export function nombreRama(nombre, porDefecto) {
+  const s = String(nombre ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+    .replace(/[^a-z0-9._/-]+/g, '-').replace(/-*\/-*/g, '/').replace(/\/{2,}/g, '/').replace(/\.{2,}/g, '.').replace(/^[-./]+|[-./]+$/g, '').slice(0, 100);
+  return s && RAMA_VALIDA.test(s) ? s : porDefecto;
+}
+
 export function crearRepos({ db, config, aislamiento, github, git = correrGit, log = console }) {
   const base = path.join(config.dataDir, 'repos');
   const web = config.github?.web ?? 'https://github.com';
@@ -88,8 +98,10 @@ export function crearRepos({ db, config, aislamiento, github, git = correrGit, l
     const destino = path.join(lugar.trabajo, 'repo');
     if (fs.existsSync(destino)) return destino; // el trabajo se reanuda: el clon sigue ahí
     await actualizarEspejo(p);
-    await git(['clone', '--no-hardlinks', '--branch', p.rama_principal, '--', espejo(p), destino]);
-    await git(['checkout', '-b', rama], { cwd: destino });
+    // Si la rama de esa funcionalidad ya existe (la empezó otro trabajo, otra sesión u otra persona), se sigue ahí.
+    const existe = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${rama}`], { cwd: espejo(p) }).then(() => true, () => false);
+    await git(['clone', '--no-hardlinks', '--branch', existe ? rama : p.rama_principal, '--', espejo(p), destino]);
+    if (!existe) await git(['checkout', '-b', rama], { cwd: destino });
     await git(['remote', 'remove', 'origin'], { cwd: destino });
     await git(['config', 'user.name', 'Superagent'], { cwd: destino });
     await git(['config', 'user.email', 'superagent@localhost'], { cwd: destino });
@@ -118,7 +130,8 @@ export function crearRepos({ db, config, aislamiento, github, git = correrGit, l
     fs.writeFileSync(tmp, bundle, { mode: 0o600 });
     try {
       await actualizarEspejo(p);
-      await git(['fetch', tmp, `+refs/heads/${rama}:refs/heads/${rama}`], { cwd: espejo(p) });
+      await git(['fetch', tmp, `refs/heads/${rama}:refs/heads/${rama}`], { cwd: espejo(p) })
+        .catch((e) => { throw new ErrorRepo(`La rama ${rama} avanzó con otro trabajo mientras trabajabas: no se pisa lo suyo. Contalo en tu informe para seguir sobre lo último. (${e.message})`, 409); });
     } finally {
       fs.rmSync(tmp, { force: true });
     }

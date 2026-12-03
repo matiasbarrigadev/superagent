@@ -6,6 +6,7 @@ import { normalizar, excesos, PERMISOS } from '../roles/permisos.mjs';
 import { proxima, zonaValida } from '../rutinas/cron.mjs';
 import { auditar } from '../db/index.mjs';
 import { diffTexto } from '../codigo/publicar.mjs';
+import { nombreRama } from '../codigo/repos.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 import { soloDigitos, esGrupo, esPanel, json } from '../util.mjs';
@@ -513,13 +514,13 @@ export function crearHerramientas({ db, rutaAprobaciones = null, despertarSegunR
 
     crear_sesion_proyecto: {
       descripcion: 'Propone abrir una sesión de proyecto (S-n): una conversación larga con memoria propia del proyecto, a la que le reenviás pedidos y consultas. La confirma el Propietario.',
-      esquema: { type: 'object', properties: { nombre: { type: 'string' }, proyecto: { type: 'string' } }, required: ['nombre', 'proyecto'] },
-      ejecutar(ctx, { nombre, proyecto }) {
+      esquema: { type: 'object', properties: { nombre: { type: 'string' }, proyecto: { type: 'string' }, rama: { type: 'string', description: 'Opcional: la funcionalidad en la que trabaja (una rama por funcionalidad; si ya existe, sigue en esa).' } }, required: ['nombre', 'proyecto'] },
+      ejecutar(ctx, { nombre, proyecto, rama }) {
         exigir(ctx, 'delegar');
         const p = db.prepare('SELECT id, nombre FROM proyectos WHERE id = ? OR nombre = ? COLLATE NOCASE').get(Number(proyecto) || -1, String(proyecto ?? ''));
         if (!p) throw new ErrorHerramienta(`No existe el proyecto ${proyecto}.`);
         const n = texto(nombre, 80);
-        const id = propuestas.crear({ tipo: 'sesion', datos: { nombre: n, proyecto_id: p.id, persona_origen: ctx.personaOrigen ?? ctx.personaId, chat_origen: ctx.chatId }, personaOrigen: ctx.personaId, chatOrigen: ctx.chatId });
+        const id = propuestas.crear({ tipo: 'sesion', datos: { nombre: n, proyecto_id: p.id, rama: rama ? nombreRama(rama, null) : null, persona_origen: ctx.personaOrigen ?? ctx.personaId, chat_origen: ctx.chatId }, personaOrigen: ctx.personaId, chatOrigen: ctx.chatId });
         const hechaSesion = aplicarSiEsDueño(ctx, id, `Listo: la sesión de proyecto "${n}" (${p.nombre}) quedó abierta.`);
         if (hechaSesion) return hechaSesion;
         if (!esPanel(ctx.chatId)) avisos.alPropietario(`Propuesta ${id}: sesión de proyecto "${n}" (${p.nombre}). Confirmala en el panel o respondé "confirmo ${id}".`, { whatsapp: false });
@@ -588,11 +589,12 @@ export function crearHerramientas({ db, rutaAprobaciones = null, despertarSegunR
           descripcion: { type: 'string', description: 'Qué hay que hacer, con todo el contexto necesario: el trabajo no ve esta conversación.' },
           modelo: { type: 'string', description: 'Opcional, de la lista permitida (por ejemplo opus, sonnet, haiku).' },
           esfuerzo: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
-          proyecto: { type: 'string', description: 'Opcional: proyecto con repo. El trabajo recibe un clon propio en una rama nueva.' },
+          proyecto: { type: 'string', description: 'Opcional: proyecto con repo. El trabajo recibe un clon propio en la rama de la funcionalidad.' },
+          rama: { type: 'string', description: 'Con proyecto: la funcionalidad o el cambio (por ejemplo "checkout-nuevo"). Una rama por funcionalidad, no por persona ni por chat: si ya hay una rama para eso (de otro trabajo, sesión o chat), usá la misma y el trabajo sigue sobre lo que hay.' },
         },
         required: ['descripcion'],
       },
-      ejecutar(ctx, { descripcion, modelo, esfuerzo, proyecto }) {
+      ejecutar(ctx, { descripcion, modelo, esfuerzo, proyecto, rama }) {
         if (ctx.tipo === 'trabajo') throw new ErrorHerramienta('Un trabajo no puede delegar otro trabajo.');
         exigir(ctx, 'delegar');
         const d = texto(descripcion, 8000);
@@ -602,13 +604,15 @@ export function crearHerramientas({ db, rutaAprobaciones = null, despertarSegunR
         let proyectoId = null;
         if (proyecto) {
           exigir(ctx, 'editar_codigo');
-          try { proyectoId = repos.proyecto(proyecto).id; } catch (e) { throw new ErrorHerramienta(e.message); }
+          let pr;
+          try { pr = repos.proyecto(proyecto); proyectoId = pr.id; } catch (e) { throw new ErrorHerramienta(e.message); }
+          if (rama && nombreRama(rama, null) === pr.rama_principal) throw new ErrorHerramienta(`Un trabajo nunca trabaja directo en ${pr.rama_principal}: dale el nombre de la funcionalidad.`);
         }
         const n = (db.prepare('SELECT MAX(numero) AS n FROM trabajos').get().n ?? 0) + 1;
         const id = `T-${n}`;
         db.prepare(`INSERT INTO trabajos (id, numero, pedido_por, chat_id, cliente_id, descripcion, modelo, esfuerzo, estado, creado, proyecto_id, rama)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'en_cola', ?, ?, ?)`)
-          .run(id, n, ctx.personaOrigen ?? ctx.personaId, ctx.tipo === 'sesion' ? ctx.chatOrigen : ctx.chatId, ctx.clienteId ?? 1, d, modelo ?? null, esfuerzo ?? null, Date.now(), proyectoId, proyectoId ? `superagent/${id}` : null);
+          .run(id, n, ctx.personaOrigen ?? ctx.personaId, ctx.tipo === 'sesion' ? ctx.chatOrigen : ctx.chatId, ctx.clienteId ?? 1, d, modelo ?? null, esfuerzo ?? null, Date.now(), proyectoId, proyectoId ? nombreRama(rama, `superagent/${id}`) : null);
         auditar(db, 'trabajo.crear', { actor: String(ctx.personaOrigen ?? ctx.personaId ?? ''), rol: ctx.rol?.nombre, detalle: { id } });
         return `${id} quedó en cola. Cuando termine te llega "[${id} terminado]" en esta conversación.`;
       },
@@ -1013,10 +1017,11 @@ Contáselo en simple${r.modo === 'grupo' ? ' (incluido que lo que se pide queda 
       },
       async ejecutar(ctx, { id, si, comentario = null, como_propietario = false }) {
         const x = String(id ?? '').trim().toUpperCase();
-        // En el grupo que el Propietario eligió para los ok, decide un Propietario verificado que habla ahí (solo A-n).
-        const enGrupoDeOk = !ctx.completo && ctx.chatId && ctx.chatId === grupoDeAprobaciones(ajustes) && /^A-\d+$/.test(x)
-          && !!db.prepare('SELECT verificada FROM personas WHERE id = ?').get(ctx.personaId ?? -1)?.verificada;
-        if (ctx.decidir('aprobar').decision !== 'permitir' || (!ctx.completo && !enGrupoDeOk)) throw new ErrorHerramienta('Solo el Propietario, en su charla (o en el grupo que eligió para los ok), decide pedidos y propuestas.');
+        // Decide un Propietario identificado por el canal (número verificado o panel), en cualquier chat. En un grupo
+        // cuenta lo que escribió esa persona, no lo que digan otras.
+        const enGrupo = esGrupo(ctx.chatId);
+        const verificada = !!db.prepare('SELECT verificada FROM personas WHERE id = ?').get(ctx.personaId ?? -1)?.verificada;
+        if (ctx.decidir('aprobar').decision !== 'permitir' || !(ctx.completo || verificada || esPanel(ctx.chatId))) throw new ErrorHerramienta('Solo un Propietario (con su número verificado o desde el panel) decide pedidos y propuestas.');
         try {
           if (/^A-\d+$/.test(x)) {
             // El "sí" tiene que venir de un mensaje del Propietario: no de la misma corrida que hizo el pedido.
@@ -1024,7 +1029,7 @@ Contáselo en simple${r.modo === 'grupo' ? ' (incluido que lo que se pide queda 
             if (pend && pend.corrida_id && pend.corrida_id === ctx.corridaId) throw new ErrorHerramienta(`${x} lo pediste en esta misma corrida: esperá a que el Propietario conteste.`);
             // Y de un mensaje escrito después de que existiera el pedido: un "sí" a otra cosa no aprueba lo que llegó después.
             // En un grupo, el mensaje tiene que ser de ese Propietario: lo que diga otra persona no aprueba nada.
-            const ultimo = (enGrupoDeOk
+            const ultimo = (enGrupo
               ? db.prepare("SELECT MAX(recibido) AS t FROM mensajes WHERE chat_id = ? AND persona_id = ? AND from_me = 0 AND tipo != 'evento' AND session != 'interno'").get(ctx.chatId, ctx.personaId)
               : db.prepare("SELECT MAX(recibido) AS t FROM mensajes WHERE chat_id = ? AND from_me = 0 AND tipo != 'evento' AND session != 'interno'").get(ctx.chatId))?.t ?? 0;
             if (pend && pend.creada && ultimo < pend.creada) throw new ErrorHerramienta(`${x} llegó después del último mensaje del Propietario: contale qué es en una línea y esperá a que diga que sí a eso.`);

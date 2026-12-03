@@ -171,3 +171,42 @@ test('GitHub por WhatsApp: el código llega solo a quien puede conectar cuentas 
   assert.ok(!JSON.stringify(t.corridas.map((x) => x.args)).includes('gho_'), 'nunca en una corrida');
   t.limpiar();
 });
+
+test('ramas por funcionalidad: dos pedidos de la misma función, desde chats distintos, van a la misma rama, uno sobre el otro', async () => {
+  const guion = (spec, ctx, llamar) => {
+    if (spec.tipo === 'trabajo') {
+      return (async () => {
+        const repo = path.join(spec.rutas.trabajo, 'repo');
+        const linea = /línea (\w)/.exec(spec.prompt)[1];
+        fs.appendFileSync(path.join(repo, 'index.html'), `<p>${linea}</p>\n`);
+        git(repo, 'add', '-A');
+        git(repo, 'commit', '-m', `Línea ${linea}`);
+        await llamar('subir_rama', {});
+        return [];
+      })();
+    }
+    const x = /agregá la línea (\w)/.exec(spec.prompt);
+    if (x && !spec.prompt.includes('[T-')) return [{ herramienta: 'delegar_trabajo', args: { descripcion: `Agregar la línea ${x[1]} a la portada`, proyecto: 'sitio', rama: 'Portada nueva' } }];
+    return [];
+  };
+  const { t, r, fin } = montar({ guion });
+  await escribe(t.nucleo, { telefono: '5491122222222', texto: 'agregá la línea A' });
+  await escribe(t.nucleo, { telefono: '5491111111111', texto: 'agregá la línea B' });
+  for (let i = 0; i < 4; i++) await t.avanzar(46_000);
+  const trabajos = t.db.prepare('SELECT id, rama, estado FROM trabajos ORDER BY numero').all();
+  assert.deepEqual(trabajos.map((x) => [x.rama, x.estado]), [['portada-nueva', 'terminado'], ['portada-nueva', 'terminado']]);
+  const enRemoto = git(r.dir, '--git-dir', r.remoto, 'show', 'portada-nueva:index.html');
+  assert.match(enRemoto, /<p>A<\/p>\n<p>B<\/p>|<p>B<\/p>\n<p>A<\/p>/, 'el segundo siguió sobre el primero');
+  assert.equal(r.principal(), '<h1>Portada vieja</h1>', 'main no cambió');
+  fin();
+});
+
+test('un trabajo nunca trabaja directo en la rama principal', async () => {
+  const guion = (spec) => (spec.prompt.includes('hacelo en main') ? [{ herramienta: 'delegar_trabajo', args: { descripcion: 'Cambiar la portada del sitio', proyecto: 'sitio', rama: 'main' } }] : []);
+  const { t, fin } = montar({ guion });
+  await escribe(t.nucleo, { telefono: '5491111111111', texto: 'hacelo en main' });
+  await t.avanzar(46_000);
+  assert.match(JSON.stringify(t.corridas[0].resultados), /nunca trabaja directo en main/);
+  assert.equal(t.db.prepare('SELECT COUNT(*) n FROM trabajos').get().n, 0);
+  fin();
+});

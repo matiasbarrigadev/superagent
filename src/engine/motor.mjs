@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { esGrupo, esPanel } from '../util.mjs';
 import { auditar } from '../db/index.mjs';
-import { grupoDeAprobaciones } from '../servicios/ruta-aprobaciones.mjs';
 
 const SALTO = String.fromCharCode(10);
 import { herramientaDeConector } from '../mcp/herramientas.mjs';
@@ -79,7 +78,7 @@ export function crearMotor({
     const t = String(m.cuerpo ?? '');
     if (RE_PAUSA.test(t) || RE_REANUDAR.test(t)) {
       const p = db.prepare('SELECT * FROM personas WHERE id = ?').get(m.personaId);
-      const esDueño = p && politica.para({ personaId: p.id }).decidir('aprobar').decision === 'permitir' && (esPanel(m.chatId) || (p.verificada && !m.grupo));
+      const esDueño = p && politica.para({ personaId: p.id }).decidir('aprobar').decision === 'permitir' && (esPanel(m.chatId) || p.verificada);
       if (!esDueño) return false;
       marcar([m.seq], 1);
       if (RE_PAUSA.test(t)) pausar(p.id); else reanudar(p.id);
@@ -93,12 +92,10 @@ export function crearMotor({
     if (!persona) return false;
     const rol = politica.rolDe(persona.id, 1);
     const esDueño = politica.para({ personaId: persona.id }).decidir('aprobar').decision === 'permitir';
-    // Solo cuenta desde el número verificado del Propietario (o desde el panel, que ya pidió login). En un grupo, solo
-    // en el que el Propietario eligió para los pedidos de ok, y solo para esos pedidos (A-n).
-    const enGrupoDeOk = m.grupo && m.chatId === grupoDeAprobaciones(ajustes);
-    if (!esDueño || (!esPanel(m.chatId) && (!persona.verificada || (m.grupo && !enGrupoDeOk)))) return false;
+    // Cuenta desde el número verificado de un Propietario (o desde el panel, que ya pidió login), en cualquier chat:
+    // la autoridad es de quien escribe, no del lugar. Lo que escribe otra persona no aprueba nada.
+    if (!esDueño || (!esPanel(m.chatId) && !persona.verificada)) return false;
     const letra = (si ?? no)[2].toUpperCase(), id = `${letra}-${(si ?? no)[3]}`;
-    if (m.grupo && letra !== 'A') return false;
     const actor = { personaId: persona.id, permisos: rol.permisos };
     marcar([m.seq], 1);
     lanzar((async () => {
@@ -150,7 +147,7 @@ export function crearMotor({
 
   async function alMensaje(m) {
     const ahora = reloj();
-    if (m.personaId && (!m.grupo || m.chatId === grupoDeAprobaciones(ajustes)) && comandoPropietario(m)) return 'comando';
+    if (m.personaId && comandoPropietario(m)) return 'comando';
     if (m.grupo && comandoGrupo(m)) return 'comando';
     if (pausada()) {
       // El mensaje queda guardado (se procesa al reanudar) y se avisa con el mensaje fijo, como mucho cada 30 min.
@@ -352,7 +349,7 @@ export function crearMotor({
     // Contexto nuevo a pedido del agente (después de dejar en memoria lo que importa).
     if (ctx.reiniciarContexto && chatId) db.prepare('DELETE FROM sesiones_claude WHERE chat_id = ? AND clave = ?').run(chatId, spec.clave);
     // El chat del Propietario donde se trabajó último: ahí lo despiertan los avisos de su entorno.
-    if (spec.completo && chatId) { ajustes.set('propietario_ultimo_chat', chatId); ajustes.set('propietario_persona', String(personaId ?? '')); }
+    if (spec.completo && chatId && (tipo === 'orquestador' || tipo === 'rutina') && !esGrupo(chatId)) { ajustes.set('propietario_ultimo_chat', chatId); ajustes.set('propietario_persona', String(personaId ?? '')); }
     if (consumo && r.uso) consumo.revisar().catch(() => {});
     actividad?.turno('fin', corridaId);
     try { actividad?.podar(); } catch {}
@@ -598,7 +595,9 @@ Archivos listos para mandar con enviar_archivo: ${listos.join(', ')}` : ''}`, or
       }
       const maxTrabajos = Math.max(1, ajustes.num('max_trabajos', 2));
       while (trabajosCorriendo.size < maxTrabajos) {
-        const t = db.prepare("SELECT * FROM trabajos WHERE estado = 'en_cola' ORDER BY numero LIMIT 1").get();
+        // Dos trabajos de la misma funcionalidad (misma rama) van uno detrás del otro: el segundo sigue sobre el primero.
+        const t = db.prepare(`SELECT * FROM trabajos t WHERE estado = 'en_cola' AND (t.rama IS NULL OR NOT EXISTS
+          (SELECT 1 FROM trabajos c WHERE c.estado = 'corriendo' AND c.rama = t.rama AND c.proyecto_id = t.proyecto_id)) ORDER BY numero LIMIT 1`).get();
         if (!t || trabajosCorriendo.has(t.id)) break;
         trabajosCorriendo.add(t.id);
         lanzar(correrTrabajo(t));

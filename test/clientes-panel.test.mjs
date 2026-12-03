@@ -5,16 +5,13 @@ import { armar, persona, escribe, entrarComoPropietario, idRol } from './ayuda.m
 
 const G = '120363000000000099@g.us';
 
-test('el agente propone un cliente para un grupo nuevo; hasta que se confirma nada cambia; después el grupo usa su memoria y autonomía', async () => {
+test('un Propietario pide un cliente desde el grupo: queda creado y el grupo usa su memoria y autonomía', async () => {
   const t = armar({ guion: (spec) => (spec.prompt.includes('somos de Ferretería') ? [{ herramienta: 'proponer_cliente', args: { nombre: 'Ferretería Sur', autonomia: 'consultar_todo' } }] : []) });
   persona(t.db, { nombre: 'Dueña', telefono: '5491111111111', rol: 'Propietario', verificada: 1 });
   t.db.prepare("INSERT INTO chats (id, tipo, cliente_id, activo, nombre, creado) VALUES (?, 'grupo', 1, 1, 'Ferre', 0)").run(G);
   await escribe(t.nucleo, { telefono: '5491111111111', texto: 'hola, somos de Ferretería Sur', grupo: G, mencion: true });
   await t.avanzar(46_000);
-  assert.equal(t.db.prepare('SELECT cliente_id FROM chats WHERE id = ?').get(G).cliente_id, 1, 'sin confirmar, sigue en el cliente propio');
-  assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM clientes WHERE tipo = 'cliente'").get().n, 0);
-  await escribe(t.nucleo, { telefono: '5491111111111', texto: 'confirmo P-1' });
-  await t.avanzar(0);
+  // Lo pidió un Propietario (en el grupo cuenta igual que en su chat): se aplica en el momento.
   const cl = t.db.prepare("SELECT * FROM clientes WHERE nombre = 'Ferretería Sur'").get();
   assert.equal(cl.autonomia, 'consultar_todo');
   assert.equal(t.db.prepare('SELECT cliente_id FROM chats WHERE id = ?').get(G).cliente_id, cl.id);

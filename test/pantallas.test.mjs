@@ -111,18 +111,20 @@ test('estado del entorno en un lugar: MCP de Claude Code (también de plugins), 
   t.limpiar();
 });
 
-test('en un grupo el agente sabe que no está en el entorno del Propietario (no cree que se borraron sus logins)', async () => {
+test('en un grupo, lo que pide el Propietario corre en su entorno; lo que pide otra persona, aislado y sabiéndolo', async () => {
   const G = '120363000000000077@g.us';
   const t = armar({ guion: () => [] });
   persona(t.db, { nombre: 'Dueña', telefono: '5491111111111', rol: 'Propietario', verificada: 1 });
+  persona(t.db, { nombre: 'Ana', telefono: '5491122222222', rol: 'Colaborador', verificada: 1 });
   t.db.prepare("INSERT INTO chats (id, tipo, cliente_id, activo, nombre, creado) VALUES (?, 'grupo', 1, 1, 'Equipo', 0)").run(G);
   await escribe(t.nucleo, { telefono: '5491111111111', texto: 'publicá lo aprobado', grupo: G, mencion: true });
   await t.avanzar(46_000);
-  const enGrupo = t.corridas.at(-1);
-  assert.ok(enGrupo, 'corre en el grupo');
-  assert.match(JSON.stringify(enGrupo.spec), /está aislado: no es el entorno del Propietario/);
-  await escribe(t.nucleo, { telefono: '5491111111111', texto: 'hola' });
+  const suya = t.corridas.at(-1);
+  assert.ok(suya, 'corre en el grupo');
+  assert.equal(suya.spec.claveAislamiento, 'propietario');
+  assert.doesNotMatch(JSON.stringify(suya.spec), /está aislado: no es el entorno del Propietario/);
+  await escribe(t.nucleo, { telefono: '5491122222222', texto: 'agente, publicá esto', grupo: G, mencion: true });
   await t.avanzar(46_000);
-  assert.doesNotMatch(JSON.stringify(t.corridas.at(-1).spec), /está aislado: no es el entorno del Propietario/);
+  assert.match(JSON.stringify(t.corridas.at(-1).spec), /está aislado: no es el entorno del Propietario/);
   t.limpiar();
 });

@@ -20,7 +20,7 @@ export function crearEjecutorComun({ adaptadores, aislamiento, lanzar = spawnNod
   return async function ejecutar(spec, { sesion, nueva, timeoutMs = 15 * 60_000 } = {}) {
     const ad = adaptadores[spec.motor ?? 'claude'];
     if (!ad) return { ok: false, tipoError: 'otro', error: `Motor desconocido: ${spec.motor}`, herramientas: [] };
-    const lugar = aislamiento.preparar(spec.claveAislamiento);
+    const lugar = aislamiento.preparar(spec.claveAislamiento, spec.subcarpeta ?? null);
     // Preparación propia de la corrida (por ejemplo, el clon del repo de un trabajo), con la carpeta ya lista.
     if (spec.preparar) {
       try { await spec.preparar(lugar); } catch (e) {

@@ -93,10 +93,20 @@ export function crearAislamiento({ db, config, log = console, so = execFileSync 
    */
   const SUBDIRS = ['config', 'trabajo', 'tmp', 'adjuntos', 'salida', 'avisos'];
 
-  /** Rutas de una clave, sin tocar nada (las usa el armado del prompt). */
-  function rutas(clave) {
+  // Lo propio de cada corrida cuando varias comparten un entorno (los trabajos de un Propietario usan su HOME, su
+  // configuración y sus logins, pero cada uno con su carpeta de trabajo, adjuntos y salida).
+  const PROPIOS = ['trabajo', 'adjuntos', 'salida'];
+
+  /** Rutas de una clave (y, si se da, de una subcarpeta propia dentro de ella), sin tocar nada. */
+  function rutas(clave, sub = null) {
     const base = path.join(raiz, crypto.createHash('sha256').update(clave).digest('hex').slice(0, 20));
-    return { base, ...Object.fromEntries(SUBDIRS.map((d) => [d, path.join(base, d)])) };
+    const r = { base, ...Object.fromEntries(SUBDIRS.map((d) => [d, path.join(base, d)])) };
+    if (sub) {
+      const propia = path.join(base, 'trabajos', String(sub).replace(/[^\w.-]/g, '_'));
+      for (const d of PROPIOS) r[d] = path.join(propia, d);
+      r.propia = propia;
+    }
+    return r;
   }
 
   // Corridas en curso por clave: el entorno del Propietario lo pueden usar dos chats a la vez (panel y WhatsApp),
@@ -106,16 +116,17 @@ export function crearAislamiento({ db, config, log = console, so = execFileSync 
   // servidor de desarrollo) sigue vivo entre respuestas. "Pausá todo" lo corta igual.
   const PERSISTENTES = new Set(['propietario']);
 
-  function preparar(clave) {
+  function preparar(clave, sub = null) {
     const u = usuarioDe(clave);
     if (!enCurso.get(clave) && !PERSISTENTES.has(clave)) matarProcesos(u);
     enCurso.set(clave, (enCurso.get(clave) ?? 0) + 1);
     fs.mkdirSync(raiz, { recursive: true, mode: 0o711 });
     if (activo) fs.chmodSync(raiz, 0o711);
-    const r = rutas(clave);
+    const r = rutas(clave, sub);
     asegurarDir(r.base, u);
+    if (r.propia) { asegurarDir(path.dirname(r.propia), u); asegurarDir(r.propia, u); }
     for (const d of SUBDIRS) asegurarDir(r[d], u);
-    return { clave, usuario: u, ...r };
+    return { clave, sub, usuario: u, ...r };
   }
 
   /**

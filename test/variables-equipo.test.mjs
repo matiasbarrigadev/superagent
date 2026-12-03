@@ -16,14 +16,13 @@ function montar(guion = () => []) {
   return t;
 }
 
-test('en un grupo: lo que pide el Propietario lleva solo las variables habilitadas; lo que pide otro, ninguna', async () => {
+test('en un grupo: lo que pide el Propietario lleva todo su entorno; lo que pide otro, ninguna variable', async () => {
   const t = montar();
   await escribe(t.nucleo, { telefono: '5491111111111', texto: 'publicá lo aprobado', grupo: G, mencion: true });
   await t.avanzar(46_000);
   const suya = t.corridas.at(-1);
-  assert.equal(suya.spec.completo, false);
-  assert.deepEqual(suya.spec.entornoExtra, { GH_TOKEN: 'github_pat_acotado' });
-  assert.match(suya.spec.prompt, /habilitó para esto: GH_TOKEN/);
+  assert.equal(suya.spec.completo, true);
+  assert.deepEqual(Object.keys(suya.spec.entornoExtra).sort(), ['GH_TOKEN', 'IS_SANDBOX', 'STRIPE_SECRET']);
   assert.ok(!suya.spec.prompt.includes('github_pat_acotado'), 'el valor no entra al prompt');
   const n = t.corridas.length;
   await escribe(t.nucleo, { telefono: '5491122222222', texto: 'agente, publicá esto', grupo: G, mencion: true });
@@ -35,7 +34,7 @@ test('en un grupo: lo que pide el Propietario lleva solo las variables habilitad
   t.limpiar();
 });
 
-test('un trabajo que pidió el Propietario también las tiene; su charla sigue con todas', async () => {
+test('un trabajo que pidió el Propietario hereda todo su entorno, como su charla', async () => {
   const t = montar((spec) => (spec.prompt.includes('subí el cambio')
     ? [{ herramienta: 'delegar_trabajo', args: { descripcion: 'Hacer push del cambio aprobado al repo' } }, { herramienta: 'responder', args: { texto: 'Lo dejo andando.' } }] : []));
   await escribe(t.nucleo, { telefono: '5491111111111', texto: 'subí el cambio' });
@@ -44,7 +43,8 @@ test('un trabajo que pidió el Propietario también las tiene; su charla sigue c
   assert.deepEqual(Object.keys(charla.spec.entornoExtra).sort(), ['GH_TOKEN', 'IS_SANDBOX', 'STRIPE_SECRET']);
   const trabajo = t.corridas.find((c) => c.spec.tipo === 'trabajo');
   assert.ok(trabajo, 'corrió el trabajo');
-  assert.deepEqual(trabajo.spec.entornoExtra, { GH_TOKEN: 'github_pat_acotado' });
+  assert.deepEqual(Object.keys(trabajo.spec.entornoExtra).sort(), ['GH_TOKEN', 'IS_SANDBOX', 'STRIPE_SECRET']);
+  assert.ok(!trabajo.spec.prompt.includes('github_pat_acotado'), 'el valor no entra al prompt');
   t.limpiar();
 });
 

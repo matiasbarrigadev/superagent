@@ -16,12 +16,12 @@ export function crearSesiones({ db, reloj = () => Date.now() }) {
   }
 
   /** La crea el gateway al confirmar la propuesta (la sesión la confirma el Propietario). */
-  function crear({ nombre, proyecto_id, persona_origen = null, chat_origen = null }) {
+  function crear({ nombre, proyecto_id, rama = null, persona_origen = null, chat_origen = null }) {
     const p = db.prepare('SELECT id, repo FROM proyectos WHERE id = ?').get(Number(proyecto_id));
     if (!p) throw new ErrorSesion('Ese proyecto no existe.', 404);
     const id = Number(db.prepare(`INSERT INTO sesiones_proyecto (proyecto_id, nombre, estado, ultima_actividad, persona_origen, chat_origen, creada)
       VALUES (?, ?, 'activa', ?, ?, ?, ?)`).run(p.id, String(nombre).slice(0, 80), reloj(), persona_origen, chat_origen, reloj()).lastInsertRowid);
-    if (p.repo) db.prepare('UPDATE sesiones_proyecto SET rama = ? WHERE id = ?').run(`superagent/S-${id}`, id);
+    if (p.repo) db.prepare('UPDATE sesiones_proyecto SET rama = ? WHERE id = ?').run(rama || `superagent/S-${id}`, id);
     auditar(db, 'sesion.crear', { actor: String(persona_origen ?? ''), detalle: { id, proyecto: p.id } });
     return id;
   }

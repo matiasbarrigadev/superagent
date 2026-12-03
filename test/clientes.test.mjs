@@ -28,7 +28,7 @@ test('la misma persona, Colaborador en el cliente A y Tercero en el B, recibe he
   t.limpiar();
 });
 
-test('con autonomía "consultar todo", una acción directa del Propietario sobre ese cliente pasa a consulta', async () => {
+test('con autonomía "consultar todo", lo que pide el Propietario en el grupo del cliente no se le consulta a él mismo', async () => {
   const t = armar({
     guion: (spec) => [{ herramienta: 'programar_rutina', args: { cuando: '0 9 * * 1', instruccion: 'resumen semanal' } }, { herramienta: 'iniciar_conversacion', args: { destino: '5491130000001', texto: 'hola' } }],
   });
@@ -38,9 +38,10 @@ test('con autonomía "consultar todo", una acción directa del Propietario sobre
   await escribe(t.nucleo, { telefono: '5491111111111', texto: 'programá el resumen', grupo: '120363000000000c@g.us', mencion: true });
   await t.avanzar(46_000);
   const textos = t.corridas[0].resultados.map((r) => r.r.content[0].text);
-  assert.match(textos[0], /pendiente de aprobación A-1/);
-  assert.match(textos[1], /Pendiente de aprobación A-2/);
-  assert.equal(t.db.prepare('SELECT activa FROM rutinas').get().activa, 0);
+  assert.match(textos[0], /programada/);
+  assert.equal(t.db.prepare('SELECT activa FROM rutinas').get().activa, 1);
+  // Un número que nunca escribió sigue esperando su "sí" explícito.
+  assert.match(textos[1], /nunca escribió/);
   assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM salida WHERE chat_id = '5491130000001@c.us'").get().n, 0);
   t.limpiar();
 });
