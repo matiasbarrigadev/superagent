@@ -183,6 +183,8 @@ test('salida: ritmo suave solo para contactos nuevos; las respuestas no esperan'
   const salida = crearSalida({ db, ajustes, reloj: () => ahora, log: silencio, waha: { enviarTexto: async (c) => { enviados.push(c); } } });
   salida.encolar({ chatId: 'n1@c.us', texto: 'hola', contactoNuevo: true });
   salida.encolar({ chatId: 'n2@c.us', texto: 'hola', contactoNuevo: true });
+  // r1 escribió recién: es una respuesta en una charla activa (no espera la cadencia entre destinatarios).
+  db.prepare("INSERT INTO mensajes (session, id, chat_id, from_me, tipo, cuerpo, ts, procesado, recibido) VALUES ('default', 'm1', 'r1@c.us', 0, 'chat', 'hola', 1, 1, ?)").run(ahora);
   salida.encolar({ chatId: 'r1@c.us', texto: 'respuesta' });
   await salida.procesar();
   assert.deepEqual(enviados, ['n1@c.us', 'r1@c.us'], 'el segundo contacto nuevo espera; la respuesta sale igual');

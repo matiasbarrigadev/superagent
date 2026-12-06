@@ -32,9 +32,11 @@ test('un número nuevo tiene tope de mensajes en frío por día', async () => {
   t.db.prepare("UPDATE ajustes SET valor = '0' WHERE clave = 'ritmo_suave'").run();
   t.nucleo.ajustes.set('ritmo_suave', '0');
   for (let i = 0; i < 7; i++) t.nucleo.salida.encolar({ chatId: `54911000000${10 + i}@c.us`, texto: 'hola', contactoNuevo: true });
-  await t.avanzar(1000);
+  // Entre destinatarios corre la cadencia (60–150 s): en media hora salieron los del cupo y no más.
+  for (let i = 0; i < 12; i++) await t.avanzar(160_000);
   assert.equal(enviados.length, 5, 'los primeros días, 5 por día');
   await t.avanzar(25 * 3_600_000);
+  for (let i = 0; i < 3; i++) await t.avanzar(160_000);
   assert.equal(enviados.length, 7, 'al día siguiente salen los que faltaban');
   t.limpiar();
 });

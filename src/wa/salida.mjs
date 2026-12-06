@@ -32,13 +32,38 @@ function comoTexto(tipo, d, arch) {
   return `(${tipo})`;
 }
 
+// Cadencia entre destinatarios (seguridad de la cuenta, va en código): lo que sale sin que esa persona haya escrito
+// hace poco (avisos, difusiones, el agente escribiéndole a varios) nunca sale en ráfaga. Entre un destinatario y el
+// siguiente pasan como mínimo 60 s más una variación al azar, y nunca el mismo texto exacto a dos personas.
+// WhatsApp penaliza el número que manda lo mismo a varios en el mismo segundo.
+export const CADENCIA_MINIMA_MS = 60_000;
+const CONVERSACION_ACTIVA_MS = 15 * 60_000;
+const REPETIDO_MS = 24 * 3_600_000;
+
+/** Espera hasta el próximo destinatario: entre cadencia_min_seg (nunca menos de 60) y cadencia_max_seg, al azar. */
+export function pausaEntreDestinatarios(ajustes, azar = Math.random) {
+  const min = Math.max(60, Number(ajustes?.num?.('cadencia_min_seg', 60) ?? 60) || 60);
+  const max = Math.max(min + 30, Number(ajustes?.num?.('cadencia_max_seg', 150) ?? 150) || 150);
+  return Math.round((min + azar() * (max - min)) * 1000);
+}
+
+const SALUDOS_CON_NOMBRE = [(n) => `Hola ${n}.`, (n) => `${n}, te cuento:`, (n) => `${n}, un aviso:`, (n) => `Hola ${n}, para que lo sepas:`, (n) => `${n}:`, (n) => `Buenas, ${n}.`];
+const SALUDOS_SIN_NOMBRE = ['Hola.', 'Te cuento:', 'Un aviso:', 'Para que lo sepas:', 'Buenas.', 'Hola, una cosa:'];
+
+/** Variantes de un mismo texto para no mandar nunca lo mismo exacto a dos personas: saludo (con nombre si hay) + texto. */
+export function variantes(texto, nombre = null) {
+  const n = nombre ? String(nombre).trim().split(/\s+/)[0] : null;
+  const saludos = n ? [...SALUDOS_CON_NOMBRE.map((s) => s(n)), ...SALUDOS_SIN_NOMBRE] : SALUDOS_SIN_NOMBRE;
+  return saludos.map((s) => `${s}\n${texto}`);
+}
+
 /** Cuánto tarda una persona en tipear un texto: ~30 ms por letra, entre 1 y 4 segundos, con algo de azar. */
 export function tiempoDeEscritura(texto, azar = Math.random) {
   const base = Math.min(4000, Math.max(1000, 600 + String(texto ?? '').length * 30));
   return Math.round(base * (0.8 + azar() * 0.4));
 }
 
-export function crearSalida({ db, waha, numeros = null, ajustes, archivos = null, alRechazo = null, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), reloj = () => Date.now(), log = console }) {
+export function crearSalida({ db, waha, numeros = null, ajustes, archivos = null, alRechazo = null, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), reloj = () => Date.now(), azar = Math.random, log = console }) {
   const ins = db.prepare(`INSERT INTO salida (chat_id, tipo, contenido, responde_a, contacto_nuevo, estado, no_antes_de, corrida_id, origen, creado, sesion)
     VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?, ?)`);
   const insPanel = db.prepare(`INSERT INTO mensajes (session, id, chat_id, from_me, tipo, cuerpo, ts, procesado, recibido, canal)
@@ -90,6 +115,33 @@ export function crearSalida({ db, waha, numeros = null, ajustes, archivos = null
     try { alRechazo?.({ chatId: f.chat_id, sesion, corridaId: f.corrida_id, origen: f.origen, motivo }); } catch {}
   }
 
+  /**
+   * Sale sin que la persona lo haya pedido: el chat no tuvo un mensaje entrante en los últimos 15 minutos. Responder en
+   * una charla activa no espera nunca; tampoco el panel, ni reacciones, ediciones o borrados.
+   */
+  function esProactivo(f, ahora) {
+    if (esPanel(f.chat_id) || ['reaccion', 'editar', 'borrar'].includes(f.tipo) || f.origen === 'recuperacion') return false;
+    const ultimo = db.prepare('SELECT MAX(recibido) AS m FROM mensajes WHERE chat_id = ? AND from_me = 0').get(f.chat_id)?.m;
+    return !(ultimo && ahora - ultimo < CONVERSACION_ACTIVA_MS);
+  }
+  const cadencia = () => { try { return JSON.parse(ajustes?.get('cadencia_salida') ?? 'null') ?? {}; } catch { return {}; } };
+  const nombreDelChat = (chatId) => {
+    const tel = String(chatId).split('@')[0];
+    return db.prepare('SELECT nombre FROM personas WHERE telefono = ? AND nombre IS NOT NULL ORDER BY activa DESC LIMIT 1').get(tel)?.nombre ?? null;
+  };
+  /** Si este texto exacto ya le llegó a otra persona hace poco, va con un saludo (y el nombre) que lo hace distinto. */
+  function sinRepetir(f, ahora) {
+    const ya = db.prepare("SELECT 1 FROM salida WHERE estado = 'enviado' AND chat_id != ? AND contenido = ? AND enviado > ? LIMIT 1");
+    if (!ya.get(f.chat_id, f.contenido, ahora - REPETIDO_MS)) return f.contenido;
+    // Primero los saludos con el nombre (si se sabe), empezando por uno al azar; después los genéricos.
+    const opciones = variantes(f.contenido, nombreDelChat(f.chat_id));
+    const conNombre = opciones.length - 6;
+    const inicio = Math.floor(azar() * Math.max(1, conNombre || 6));
+    const orden = conNombre ? [...opciones.slice(inicio, conNombre), ...opciones.slice(0, inicio), ...opciones.slice(conNombre)] : [...opciones.slice(inicio), ...opciones.slice(0, inicio)];
+    for (const v of orden) if (!ya.get(f.chat_id, v, ahora - REPETIDO_MS)) return v;
+    return `${opciones[inicio]} (${new Date(ahora).toISOString().slice(11, 16)} UTC)`;
+  }
+
   let ocupado = false;
   async function procesar() {
     if (ocupado) return 0;
@@ -106,6 +158,18 @@ export function crearSalida({ db, waha, numeros = null, ajustes, archivos = null
           if (desde) {
             db.prepare('UPDATE salida SET no_antes_de = ? WHERE id = ?').run(desde, f.id);
             continue;
+          }
+        }
+        const proactivo = esProactivo(f, ahora);
+        if (proactivo) {
+          const c = cadencia();
+          if (c.chat && c.chat !== f.chat_id && ahora < c.proxima) {
+            db.prepare('UPDATE salida SET no_antes_de = ? WHERE id = ?').run(c.proxima, f.id);
+            continue;
+          }
+          if (f.tipo === 'texto') {
+            const t = sinRepetir(f, ahora);
+            if (t !== f.contenido) { db.prepare('UPDATE salida SET contenido = ? WHERE id = ?').run(t, f.id); f.contenido = t; }
           }
         }
         // Por qué número sale y si la política lo permite: lo que no está permitido no sale, lo pida quien lo pida.
@@ -175,6 +239,7 @@ export function crearSalida({ db, waha, numeros = null, ajustes, archivos = null
             await cliente.borrarMensaje(f.chat_id, d.mensajeId);
           }
           db.prepare("UPDATE salida SET estado = 'enviado', enviado = ?, intentos = intentos + 1, waha_id = ? WHERE id = ?").run(reloj(), wahaId ?? null, f.id);
+          if (proactivo) ajustes?.set('cadencia_salida', JSON.stringify({ chat: f.chat_id, proxima: reloj() + pausaEntreDestinatarios(ajustes, azar) }));
           enviados++;
         } catch (e) {
           if (/\berror 463\b/i.test(String(e.message)) && !esPanel(f.chat_id)) {

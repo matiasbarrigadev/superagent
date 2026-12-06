@@ -82,7 +82,7 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
       return numeros.cliente(s).escribiendo?.(chatId, prendido);
     },
   };
-  const avisos = crearAvisos({ db, salida, log });
+  const avisos = crearAvisos({ db, salida, ajustes, reloj, log });
   const consumo = crearConsumo({ db, ajustes, politica, salida, avisos, plan: () => (cuentaClaude?.usoPlan ? cuentaClaude.usoPlan() : null), reloj, log });
   const ais = aislamiento ?? crearAislamiento({ db, config, log });
   const logins = crearLoginsDelEntorno({ aislamiento: ais });

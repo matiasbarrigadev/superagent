@@ -76,6 +76,13 @@ cuida solo, para todas las instalaciones:
 - **Mensajes en frío con tope**: a quien nunca escribió, como mucho 5 por día la primera semana del número y 15 la
   segunda (`frio_por_dia_nuevo`, `frio_por_dia_reciente`), además del ritmo suave de siempre. Lo que pasa el tope
   sale al día siguiente.
+- **Nunca en ráfaga a varios**: lo que sale sin que esa persona haya escrito en los últimos 15 minutos (avisos del
+  sistema, difusiones, el agente escribiéndole a varios) va de a un destinatario por vez, con 60 a 150 s al azar entre
+  uno y otro (`cadencia_min_seg`, `cadencia_max_seg`; nunca menos de 60). Si el mismo texto exacto ya le llegó a otra
+  persona, sale con un saludo y el nombre de quien lo recibe. Responder en una charla activa no espera.
+- **Avisos internos a uno solo**: los avisos del sistema (cuota de Claude, motores, errores) van por WhatsApp solo al
+  Propietario principal (`propietario_principal`, o el más antiguo); con `avisos_destino = todos` van a todos, cada
+  uno con su versión. El mismo aviso no se repite por WhatsApp en 6 horas (`avisos_repetir_horas`); en el panel queda.
 - **Error 463**: es WhatsApp diciendo que ese número no puede iniciar charlas así. No se reintenta (cada intento
   empeora la reputación), por 72 h no sale ningún mensaje en frío desde ese número y el agente se entera en la
   charla para pedir que la persona escriba primero (con el link `wa.me`).
