@@ -18,6 +18,8 @@ lo que permite su rol y la política de cada número.
 | Encuesta (y enterarse de cada voto) | `enviar_encuesta` | Equipo y Propietario |
 | Corregir lo que mandó (unos 15 minutos) | `editar_mensaje` | Equipo y Propietario |
 | Borrar lo que mandó, para todos | `borrar_mensaje` | Equipo y Propietario |
+| Ver más mensajes anteriores de la charla | `ampliar_contexto` | Todos (solo su charla) |
+| Buscar en el historial por palabras o fechas | `buscar_mensajes` | Todos; otros chats, según el rol |
 
 ### Las marcas `M-n` y `S-n`
 
@@ -80,6 +82,13 @@ cuida solo, para todas las instalaciones:
   `contexto_previos`; de las últimas 12 h, `contexto_horas`), con las respuestas del agente, y aparte los nuevos. Cada
   línea lleva nombre y rol de quien la escribió. Si entra un mensaje mientras procesa, `responder` no sale la primera
   vez: le muestra lo nuevo para que confirme o corrija (`revisar_antes_de_enviar`, prendido por defecto).
+- **Historial a pedido**: si le refieren algo de antes o le falta contexto, el agente lo busca antes de responder.
+  `ampliar_contexto` trae hasta 100 mensajes anteriores de la charla (o los anteriores a un `M-n`); `buscar_mensajes`
+  busca por palabras (sin importar acentos ni mayúsculas) y/o fechas, hasta 30 resultados, y con `alrededor: M-n`
+  muestra lo que se habló cerca. Lo controla el gateway: por defecto solo la charla en curso; otro chat solo si lo pide
+  el Propietario; un Tercero ve solo su charla; en un grupo de un cliente, los chats de ese cliente; en un grupo sin
+  cliente (un equipo interno), solo ese grupo. Lo que el número no guarda no aparece, y si se borró por antigüedad
+  (`dias` de la política del número) lo avisa.
 - **Nunca en ráfaga a varios**: lo que sale sin que esa persona haya escrito en los últimos 15 minutos (avisos del
   sistema, difusiones, el agente escribiéndole a varios) va de a un destinatario por vez, con 60 a 150 s al azar entre
   uno y otro (`cadencia_min_seg`, `cadencia_max_seg`; nunca menos de 60). Si el mismo texto exacto ya le llegó a otra

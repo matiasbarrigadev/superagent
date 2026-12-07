@@ -15,6 +15,7 @@ import { crearInvitacion, linkInvitacion } from '../auth/invitaciones.mjs';
 import { fichaRol, fichaConector } from '../roles/ficha.mjs';
 import { huellaPaquete } from '../servicios/paquetes.mjs';
 import { grupoDeAprobaciones } from '../servicios/ruta-aprobaciones.mjs';
+import { crearHistorial } from './historial.mjs';
 
 const texto = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
 
@@ -68,7 +69,8 @@ export const rutaPanelPermitida = (ruta, metodo = 'GET') => !PANEL_FUERA.some((r
   // Los motores y el disco se cambian con sus herramientas (ficha y confirmación en otro mensaje).
   && !(metodo !== 'GET' && /^\/api\/(motores|disco)(\/|$)/.test(ruta));
 
-export function crearHerramientas({ db, rutaAprobaciones = null, despertarSegunRuta = null, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
+export function crearHerramientas({ db, politica = null, rutaAprobaciones = null, despertarSegunRuta = null, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
+  const historial = crearHistorial({ db, ajustes, politica, numeros, reloj });
   const publicarAhora = (d, o) => publicador.publicarAhora(d, o);
   const activarInstrucciones = (v, quien) => publicador.activarInstrucciones(v, quien);
   const politicaDe = (ctx, accion) => {
@@ -254,6 +256,39 @@ export function crearHerramientas({ db, rutaAprobaciones = null, despertarSegunR
         salida.encolar({ chatId: ctx.chatId, tipo: 'voz', archivo: { archivoId: id }, corridaId: ctx.corridaId, origen: 'enviar_audio' });
         despertarSalida();
         return 'Nota de voz enviada.';
+      },
+    },
+
+    ampliar_contexto: {
+      descripcion: 'Trae más mensajes anteriores de esta conversación (con hora, nombre, rol y su M-n), del más viejo al más nuevo. Usala antes de responder cuando te refieren a algo de antes ("lo que te dije", "lo de ayer", "como quedamos") o te falta contexto: no adivines. Con antes_de: M-n, los anteriores a ese mensaje (para seguir hacia atrás).',
+      esquema: {
+        type: 'object',
+        properties: {
+          n: { type: 'integer', description: 'Cuántos mensajes (por defecto 30, máximo 100).' },
+          antes_de: { type: 'string', description: 'M-n: los anteriores a ese mensaje.' },
+        },
+      },
+      ejecutar(ctx, args) {
+        exigir(ctx, 'responder');
+        return historial.ampliar(ctx, args ?? {});
+      },
+    },
+
+    buscar_mensajes: {
+      descripcion: 'Busca en el historial guardado por palabras (sin importar acentos ni mayúsculas) y/o por fechas, y devuelve hasta 30 mensajes con su M-n. Con alrededor: M-n trae lo que se habló antes y después de ese mensaje. Por defecto busca en esta conversación; otro chat (chat: id, nombre o "todos") solo si lo pide el Propietario, o en un grupo de un cliente, entre los chats de ese cliente. Lo que el número no guarda o ya se borró por antigüedad no aparece.',
+      esquema: {
+        type: 'object',
+        properties: {
+          texto: { type: 'string', description: 'Palabras a buscar (tienen que estar todas).' },
+          desde: { type: 'string', description: 'AAAA-MM-DD o AAAA-MM-DD HH:MM (hora local).' },
+          hasta: { type: 'string', description: 'AAAA-MM-DD o AAAA-MM-DD HH:MM (hora local; un día solo incluye el día entero).' },
+          alrededor: { type: 'string', description: 'M-n: los mensajes de antes y después de ese.' },
+          chat: { type: 'string', description: 'Otro chat (id o nombre) o "todos". Solo si te lo pide el Propietario.' },
+        },
+      },
+      ejecutar(ctx, args) {
+        exigir(ctx, 'responder');
+        return historial.buscar(ctx, args ?? {});
       },
     },
 
