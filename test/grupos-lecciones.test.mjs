@@ -19,7 +19,7 @@ test('grupos: inactivo no genera corridas; activo sin mención tampoco; con menc
   await t.avanzar(46_000);
   assert.equal(t.corridas.length, 0, 'activo pero sin mención');
   await escribe(t.nucleo, { telefono: '5491133330000', texto: '¿me pasás la lista?', grupo: G, mencion: true });
-  await t.avanzar(10_000);
+  await t.avanzar(3_000);
   await escribe(t.nucleo, { telefono: '5491133330000', texto: 'la de proveedores', grupo: G, mencion: true });
   await t.avanzar(46_000);
   assert.equal(t.corridas.length, 1, 'la ráfaga se junta en una corrida');

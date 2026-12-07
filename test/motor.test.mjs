@@ -33,11 +33,11 @@ test('Propietario, Colaborador y un número desconocido escriben: los tres recib
 test('dos mensajes seguidos generan una sola corrida (espera de silencio)', async () => {
   const t = armar({ guion: responderHola });
   await escribe(t.nucleo, { telefono: '5491133333333', texto: 'hola' });
-  await t.avanzar(20_000);
+  await t.avanzar(4_000);
   await escribe(t.nucleo, { telefono: '5491133333333', texto: '¿estás?' });
-  await t.avanzar(30_000);
-  assert.equal(t.corridas.length, 0, 'todavía no pasaron 45 s desde el último');
-  await t.avanzar(20_000);
+  await t.avanzar(5_000);
+  assert.equal(t.corridas.length, 0, 'todavía no pasaron 7 s desde el último');
+  await t.avanzar(3_000);
   assert.equal(t.corridas.length, 1);
   assert.match(t.corridas[0].spec.prompt, /hola[\s\S]*¿estás\?/);
   t.limpiar();
@@ -45,6 +45,7 @@ test('dos mensajes seguidos generan una sola corrida (espera de silencio)', asyn
 
 test('la espera de silencio tiene un máximo de 3 minutos', async () => {
   const t = armar({ guion: responderHola });
+  t.nucleo.ajustes.set('espera_silencio_s', 45);
   for (let i = 0; i < 6; i++) {
     await escribe(t.nucleo, { telefono: '5491133334444', texto: `parte ${i}` });
     await t.avanzar(40_000);

@@ -15,7 +15,7 @@ import { montarActividad } from './actividad.mjs';
 const AJUSTES_EDITABLES = {
   nombre_agente: (v) => (v == null || v === '' ? null : String(v).trim().slice(0, 40)),
   zona_horaria: (v) => { if (!zonaValida(v)) throw Object.assign(new Error('Zona horaria inválida.'), { status: 400 }); return v; },
-  espera_silencio_s: (v) => String(Math.min(Math.max(Number(v) || 45, 0), 600)),
+  espera_silencio_s: (v) => String(Math.min(Math.max(Number(v) || 7, 0), 600)),
   espera_maxima_s: (v) => String(Math.min(Math.max(Number(v) || 180, 5), 1800)),
   max_trabajos: (v) => String(Math.min(Math.max(Number(v) || 2, 1), 10)),
   max_corridas: (v) => String(Math.min(Math.max(Number(v) || 3, 1), 20)),

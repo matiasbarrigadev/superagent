@@ -24,7 +24,7 @@ function General({ datos, recargar }) {
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={correr('guardar', async () => { await patch('/api/ajustes', f); setOk(true); setTimeout(() => setOk(false), 2000); recargar(); })}>
         <Campo etiqueta="Nombre del agente" value={f.nombre_agente ?? ''} onChange={set('nombre_agente')} ayuda="En grupos, responde también cuando lo llaman por este nombre." />
         <Campo etiqueta="Zona horaria" value={f.zona_horaria ?? ''} onChange={set('zona_horaria')} ayuda="Por ejemplo America/Argentina/Buenos_Aires." />
-        <Campo etiqueta="Espera de silencio (segundos)" type="number" min="0" value={f.espera_silencio_s ?? ''} onChange={set('espera_silencio_s')} ayuda="Junta los mensajes seguidos en una sola respuesta." />
+        <Campo etiqueta="Espera de silencio (segundos)" type="number" min="0" value={f.espera_silencio_s ?? ''} onChange={set('espera_silencio_s')} ayuda="Junta los mensajes seguidos en una sola respuesta (7 s por defecto; lo que llegue después, el agente lo ve antes de enviar)." />
         <Campo etiqueta="Espera máxima (segundos)" type="number" min="5" value={f.espera_maxima_s ?? ''} onChange={set('espera_maxima_s')} />
         <Campo etiqueta="Trabajos a la vez" type="number" min="1" max="10" value={f.max_trabajos ?? ''} onChange={set('max_trabajos')} ayuda="Para no agotar el plan de Claude. No es un tope de uso." />
         <Campo etiqueta="Conversaciones a la vez" type="number" min="1" max="20" value={f.max_corridas ?? ''} onChange={set('max_corridas')} ayuda="Cuida la memoria del servidor." />

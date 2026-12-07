@@ -1,4 +1,4 @@
-// Motor: una corrida a la vez por chat, espera de silencio para juntar ráfagas (45 s, máximo 3 min),
+// Motor: una corrida a la vez por chat, espera de silencio para juntar ráfagas (7 s, máximo 3 min),
 // reintentos y carta muerta, y espera cuando Claude no responde (sesión vencida o límite del plan).
 // Todo avanza con tick(): en producción cada segundo; en los tests, con un reloj falso.
 import crypto from 'node:crypto';
@@ -177,10 +177,10 @@ export function crearMotor({
     // La espera de silencio junta mensajes seguidos. Con el Propietario en su chat es corta: es una charla de trabajo.
     const esDueño = !m.grupo && rol.permisos?.aprobar === true;
     const espera = esPanel(m.chatId) ? 800
-      : esDueño ? Math.min(ajustes.num('espera_propietario_s', 4), ajustes.num('espera_silencio_s', 45)) * 1000
-        : ajustes.num('espera_silencio_s', 45) * 1000;
+      : esDueño ? Math.min(ajustes.num('espera_propietario_s', 4), ajustes.num('espera_silencio_s', 7)) * 1000
+        : ajustes.num('espera_silencio_s', 7) * 1000;
     // En un grupo atento, lo que no lo nombra espera un poco más: se junta la charla antes de decidir.
-    programar(m.chatId, ahora, m.grupo && !m.menciona && !m.responde ? Math.max(espera, ajustes.num('espera_grupo_s', 20) * 1000) : espera);
+    programar(m.chatId, ahora, m.grupo && !m.menciona && !m.responde ? Math.max(espera, ajustes.num('espera_grupo_s', 7) * 1000) : espera);
     return 'programado';
   }
 
