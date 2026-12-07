@@ -363,7 +363,8 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
         // Lo que escribieron (sin los ecos de lo que mandó el agente) más lo que el agente mandó, en orden.
         const recibidos = n ? db.prepare(`SELECT m.*, p.nombre AS nombre_persona, m.recibido AS t FROM mensajes m LEFT JOIN personas p ON p.id = m.persona_id
           WHERE m.chat_id = ? AND m.seq < ? AND m.recibido > ? AND m.tipo != 'evento'
-            AND NOT (m.from_me = 1 AND m.id IN (SELECT waha_id FROM salida WHERE chat_id = m.chat_id AND waha_id IS NOT NULL))
+            AND NOT (m.from_me = 1 AND EXISTS (SELECT 1 FROM salida s WHERE s.chat_id = m.chat_id AND s.estado = 'enviado'
+              AND (s.waha_id = m.id OR s.contenido = m.cuerpo)))
           ORDER BY m.seq DESC LIMIT ?`).all(chatId, desde, limite, n) : [];
         const propios = n ? db.prepare(`SELECT contenido AS cuerpo, enviado AS t FROM salida WHERE chat_id = ? AND estado = 'enviado' AND tipo = 'texto'
           AND enviado > ? AND enviado <= ? ORDER BY id DESC LIMIT ?`).all(chatId, limite, primero, n).map((x) => ({ ...x, propio: true })) : [];

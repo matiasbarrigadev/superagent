@@ -25,6 +25,20 @@ test('chat directo: lo anterior (con la respuesta del agente) va como ya visto y
   t.limpiar();
 });
 
+test('el eco de WhatsApp de lo que mandó el agente (otro id) no aparece dos veces', async () => {
+  const t = armar({ contextoPrevio: true, guion: () => [{ herramienta: 'responder', args: { texto: 'dale, lo armo' } }] });
+  persona(t.db, { nombre: 'Dueña', telefono: '5491111111111', rol: 'Propietario', verificada: 1 });
+  await escribe(t.nucleo, { telefono: '5491111111111', texto: 'armame el presupuesto' });
+  await t.avanzar(46_000);
+  t.db.prepare("INSERT INTO mensajes (session, id, chat_id, from_me, tipo, cuerpo, ts, procesado, recibido) VALUES ('default', 'true_eco_OTROID', '5491111111111@c.us', 1, 'chat', 'dale, lo armo', ?, 1, ?)").run(Math.floor(t.tiempo.t / 1000), t.tiempo.t);
+  await escribe(t.nucleo, { telefono: '5491111111111', texto: 'gracias' });
+  await t.avanzar(46_000);
+  const previo = bloque(t.corridas.at(-1).spec.prompt, 'contexto_previo');
+  assert.equal(previo.split('dale, lo armo').length - 1, 1, previo);
+  assert.doesNotMatch(previo, /desde el número/);
+  t.limpiar();
+});
+
 test('la ventana es configurable (contexto_previos) y con 0 no hay contexto previo', async () => {
   const t = armar({ contextoPrevio: true, guion: () => [] });
   persona(t.db, { nombre: 'Dueña', telefono: '5491111111111', rol: 'Propietario', verificada: 1 });
