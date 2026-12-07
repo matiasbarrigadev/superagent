@@ -6,7 +6,7 @@ import { armar, persona, escribe, entrarComoPropietario } from './ayuda.mjs';
 const G = '120363000000000077@g.us';
 
 test('grupos: inactivo no genera corridas; activo sin mención tampoco; con mención, una sola', async () => {
-  const t = armar({ guion: () => [] });
+  const t = armar({ guion: () => [], contextoPrevio: true });
   persona(t.db, { nombre: 'Dueña', telefono: '5491111111111', rol: 'Propietario', verificada: 1 });
   await escribe(t.nucleo, { telefono: '5491133330000', texto: '¿quién trae las sillas?', grupo: G, mencion: true });
   await t.avanzar(46_000);
@@ -23,7 +23,7 @@ test('grupos: inactivo no genera corridas; activo sin mención tampoco; con menc
   await escribe(t.nucleo, { telefono: '5491133330000', texto: 'la de proveedores', grupo: G, mencion: true });
   await t.avanzar(46_000);
   assert.equal(t.corridas.length, 1, 'la ráfaga se junta en una corrida');
-  assert.match(t.corridas[0].spec.prompt, /<contexto_del_grupo>[\s\S]*buen día a todos/);
+  assert.match(t.corridas[0].spec.prompt, /<contexto_previo>[\s\S]*Dueña \(Propietario\): activá este grupo[\s\S]*buen día a todos/);
   t.limpiar();
 });
 

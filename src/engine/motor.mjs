@@ -289,6 +289,7 @@ export function crearMotor({
 
     const ctx = {
       corridaId, tipo, variante: spec.variante, completo: !!spec.completo, chatId, canal: spec.canal, personaId,
+      ultimoSeq: tipo === 'orquestador' && seqs.length ? Math.max(...seqs) : null,
       personaOrigen: trabajo?.pedido_por ?? personaId, rol: spec.rol, clienteId: spec.clienteId, proyectoId: chat?.proyecto_id ?? null,
       decidir: spec.decidir, herramientasGateway: spec.herramientasGateway, destinos: spec.destinos, origen, llamadas: [],
       rutas: spec.rutas, usuario: aislamiento && spec.claveAislamiento ? aislamiento.usuarioDe(spec.claveAislamiento) : null,

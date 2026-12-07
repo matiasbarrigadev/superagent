@@ -196,6 +196,18 @@ export function crearHerramientas({ db, rutaAprobaciones = null, despertarSegunR
         if (!msg) throw new ErrorHerramienta('El mensaje está vacío.');
         if (ctx.tipo === 'rutina' && !(ctx.destinos ?? []).includes(ctx.chatId)) throw new ErrorHerramienta('Esta rutina no tiene aprobado escribir en este chat.');
         exigir(ctx, 'responder');
+        // Justo antes de enviar: si entró algo nuevo en este chat mientras procesaba, no sale todavía; el agente lo ve
+        // y decide si su respuesta sigue valiendo (la vuelve a mandar igual o corregida).
+        if (ctx.ultimoSeq && ajustes.bool('revisar_antes_de_enviar', true)) {
+          const nuevos = db.prepare(`SELECT m.seq, m.ts, m.cuerpo, COALESCE(p.nombre, m.nombre_remitente, m.telefono, 'Alguien') AS quien FROM mensajes m
+            LEFT JOIN personas p ON p.id = m.persona_id WHERE m.chat_id = ? AND m.seq > ? AND m.from_me = 0 AND m.tipo != 'evento' ORDER BY m.seq LIMIT 20`)
+            .all(ctx.chatId, ctx.vistoHasta ?? ctx.ultimoSeq);
+          if (nuevos.length) {
+            ctx.vistoHasta = nuevos.at(-1).seq;
+            const lineas = nuevos.map((x) => `[M-${x.seq}] ${x.quien}: ${String(x.cuerpo ?? '').slice(0, 1000)}`).join('\n');
+            return `No lo envié todavía: mientras procesabas llegaron ${nuevos.length} mensaje(s) nuevo(s) en este chat:\n${lineas}\nRevisá si cambian lo que ibas a decir (y a quién) y volvé a llamar a responder, con el mismo texto o corregido. Si ya lo cubrís en esta respuesta, no hace falta contestarlos aparte después.`;
+          }
+        }
         const respondeA = citar && !esPanel(ctx.chatId) ? mensajeDe(ctx, citar).id : null;
         const ids = salida.encolar({ chatId: ctx.chatId, texto: msg, respondeA, corridaId: ctx.corridaId, origen: 'responder' });
         ctx.respondio = true;

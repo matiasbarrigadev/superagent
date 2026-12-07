@@ -76,6 +76,10 @@ cuida solo, para todas las instalaciones:
 - **Mensajes en frío con tope**: a quien nunca escribió, como mucho 5 por día la primera semana del número y 15 la
   segunda (`frio_por_dia_nuevo`, `frio_por_dia_reciente`), además del ritmo suave de siempre. Lo que pasa el tope
   sale al día siguiente.
+- **Contexto antes de responder**: cada corrida trae los últimos mensajes del chat como ya vistos (8 por defecto,
+  `contexto_previos`; de las últimas 12 h, `contexto_horas`), con las respuestas del agente, y aparte los nuevos. Cada
+  línea lleva nombre y rol de quien la escribió. Si entra un mensaje mientras procesa, `responder` no sale la primera
+  vez: le muestra lo nuevo para que confirme o corrija (`revisar_antes_de_enviar`, prendido por defecto).
 - **Nunca en ráfaga a varios**: lo que sale sin que esa persona haya escrito en los últimos 15 minutos (avisos del
   sistema, difusiones, el agente escribiéndole a varios) va de a un destinatario por vez, con 60 a 150 s al azar entre
   uno y otro (`cadencia_min_seg`, `cadencia_max_seg`; nunca menos de 60). Si el mismo texto exacto ya le llegó a otra
