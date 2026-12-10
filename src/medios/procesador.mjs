@@ -42,7 +42,7 @@ export function crearProcesadorMedios({ db, config, aislamiento, cuenta = null, 
   let cola = Promise.resolve();
 
   async function transcribir(entrada, lugar, u) {
-    const wav = await correr('ffmpeg', ['-nostdin', '-y', '-i', entrada, '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', 'audio.wav'], { usuario: u, cwd: lugar.trabajo });
+    const wav = await correr('ffmpeg', ['-nostdin', '-y', '-i', entrada, '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', 'audio.wav'], { usuario: u, cwd: lugar.trabajo, timeoutMs: 600_000 });
     if (wav.codigo !== 0) return '';
     const r = await correr(whisper, ['-m', modelo, '-f', 'audio.wav', '-l', 'auto', '-nt', '-np'], { usuario: u, cwd: lugar.trabajo, timeoutMs: 600_000 });
     return r.codigo === 0 ? limpiar(r.out) : '';
@@ -95,7 +95,7 @@ export function crearProcesadorMedios({ db, config, aislamiento, cuenta = null, 
       }
       case 'video': {
         const audio = await transcribir(entrada, lugar, u);
-        await correr('ffmpeg', ['-nostdin', '-y', '-i', entrada, '-vf', 'fps=1/5,scale=1280:-2', '-frames:v', '4', 'cuadro-%02d.png'], { usuario: u, cwd: lugar.trabajo });
+        await correr('ffmpeg', ['-nostdin', '-y', '-i', entrada, '-vf', 'fps=1/5,scale=1280:-2', '-frames:v', '4', 'cuadro-%02d.png'], { usuario: u, cwd: lugar.trabajo, timeoutMs: 600_000 });
         const pantalla = await ocr('cuadro-*.png', lugar, u);
         return [audio && `Audio: ${audio}`, pantalla && `Texto en pantalla: ${pantalla}`].filter(Boolean).join('\n');
       }

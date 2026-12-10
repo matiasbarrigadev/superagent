@@ -83,8 +83,29 @@ export function crearAislamiento({ db, config, log = console, so = execFileSync 
   }
 
   /** Copia un archivo del gateway (por ejemplo un adjunto) adentro de la carpeta aislada. */
+  // Por partes: un video de cientos de MB no pasa entero por la memoria. Si ya está la misma copia (un archivo común,
+  // no un enlace, del mismo tamaño y del usuario), no se vuelve a copiar en cada corrida.
   function copiarAdentro(origen, destino, u) {
-    escribirArchivo(destino, fs.readFileSync(origen), u, 0o600);
+    const tamano = fs.statSync(origen).size;
+    let st = null;
+    try { st = fs.lstatSync(destino); } catch {}
+    if (st?.isFile() && st.size === tamano && (!activo || st.uid === u.uid)) return;
+    fs.rmSync(destino, { force: true });
+    const entrada = fs.openSync(origen, 'r');
+    try {
+      const salida = fs.openSync(destino, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
+      try {
+        const buf = Buffer.allocUnsafe(1024 * 1024);
+        for (let n; (n = fs.readSync(entrada, buf, 0, buf.length, null)) > 0;) {
+          for (let hecho = 0; hecho < n;) hecho += fs.writeSync(salida, buf, hecho, n - hecho);
+        }
+        if (activo) fs.fchownSync(salida, u.uid, u.gid);
+      } finally {
+        fs.closeSync(salida);
+      }
+    } finally {
+      fs.closeSync(entrada);
+    }
   }
 
   /**

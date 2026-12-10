@@ -110,6 +110,7 @@ Cualquiera de estas se puede pisar con su variable (`SUPERAGENT_PUBLIC_URL`, `SU
 | Variable | Para qué |
 |---|---|
 | `GITHUB_OAUTH_CLIENT_ID` | Conectar GitHub por WhatsApp. Sin ella, se pega un token limitado en el panel |
+| `SUPERAGENT_ADJUNTO_MAX_MB` | Tope por adjunto de WhatsApp, en MB (por defecto 2048, el de WhatsApp) |
 | `SUPERAGENT_GRABAR_WEBHOOKS=1` | Guarda los webhooks crudos en `/data/grabaciones`; apagarla después |
 | `SUPERAGENT_RESET_OWNER=1` | Último recurso si el Propietario perdió todo: vuelve a modo setup y conserva lo demás. Una vez por valor (`2`, `3`…). Quitarla al terminar |
 

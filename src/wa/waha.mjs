@@ -1,17 +1,23 @@
 // Cliente de WAHA (motor GOWS): sesión, QR, código de vinculación y desvincular.
+import fs from 'node:fs';
+import path from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+
+const mb = (b) => `${Math.round(Number(b) / 1024 / 1024)} MB`;
 export class ErrorWaha extends Error {
   constructor(mensaje, status = 502) { super(mensaje); this.status = status; }
 }
 
 export function crearWaha({ url, apiKey, session, hookUrl, hmacKey, fetch: f = globalThis.fetch }) {
-  async function llamar(ruta, { method = 'GET', body, accept = 'application/json' } = {}) {
+  async function llamar(ruta, { method = 'GET', body, accept = 'application/json', timeoutMs = 20_000 } = {}) {
     let r;
     try {
       r = await f(`${url}${ruta}`, {
         method,
         headers: { 'X-Api-Key': apiKey ?? '', Accept: accept, ...(body ? { 'Content-Type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (e) {
       throw new ErrorWaha(`WAHA no responde (${e.cause?.code ?? e.name}).`, 503);
@@ -220,18 +226,60 @@ export function crearWaha({ url, apiKey, session, hookUrl, hmacKey, fetch: f = g
       return d?.lid ?? null;
     },
 
-    /** Descarga un adjunto de WAHA. La URL que manda WAHA puede tener otro host (WAHA_BASE_URL): se usa solo la ruta. */
-    async descargar(urlMedia, maxBytes = 50 * 1024 * 1024) {
+    /**
+     * Baja un adjunto de WAHA directo a un archivo, por partes (un video de cientos de MB no pasa por la memoria).
+     * La URL que manda WAHA puede tener otro host (WAHA_BASE_URL): se usa solo la ruta. Se escribe en
+     * "<destino>.parcial" y se renombra al terminar: nunca queda un archivo a medias con el nombre final.
+     */
+    async descargarA(urlMedia, destino, { maxBytes = 2048 * 1024 * 1024, timeoutMs = 15 * 60_000, libreMinimo = 0 } = {}) {
       let ruta;
-      try { ruta = new URL(urlMedia).pathname; } catch { ruta = String(urlMedia); }
+      try { const u = new URL(urlMedia); ruta = u.pathname + u.search; } catch { ruta = String(urlMedia); }
       if (!ruta.startsWith('/api/files/')) throw new ErrorWaha('URL de adjunto inesperada.', 400);
-      const r = await llamar(ruta, { accept: '*/*' });
-      if (!r.ok) throw new ErrorWaha(`WAHA no entregó el adjunto (${r.status}).`);
+      let r;
+      try {
+        r = await f(`${url}${ruta}`, { headers: { 'X-Api-Key': apiKey ?? '', Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs) });
+      } catch (e) {
+        throw new ErrorWaha(`WAHA no responde (${e.cause?.code ?? e.name}).`, 503);
+      }
+      if (!r.ok) throw new ErrorWaha(`WAHA no entregó el adjunto (${r.status}${r.status === 404 ? ': ya no lo tiene' : ''}).`, r.status === 404 ? 404 : 502);
       const largo = Number(r.headers.get('content-length') ?? 0);
-      if (largo > maxBytes) throw new ErrorWaha('El adjunto es demasiado grande.', 413);
-      const datos = Buffer.from(await r.arrayBuffer());
-      if (datos.length > maxBytes) throw new ErrorWaha('El adjunto es demasiado grande.', 413);
-      return { datos, tipo: r.headers.get('content-type') ?? 'application/octet-stream' };
+      const cortar = () => { try { r.body?.cancel?.().catch?.(() => {}); } catch {} };
+      if (largo > maxBytes) { cortar(); throw new ErrorWaha(`pesa ${mb(largo)} y el tope es ${mb(maxBytes)}`, 413); }
+      if (largo && libreMinimo) {
+        let libre = Infinity;
+        try { const st = fs.statfsSync(path.dirname(destino)); libre = Number(st.bavail) * Number(st.bsize); } catch {}
+        if (libre - largo < libreMinimo) { cortar(); throw new ErrorWaha(`no hay lugar en el disco (pesa ${mb(largo)}, quedan ${mb(libre)})`, 507); }
+      }
+      const parcial = `${destino}.parcial`;
+      let tamano = 0;
+      const tope = new Transform({
+        transform(parte, _c, listo) {
+          tamano += parte.length;
+          if (tamano > maxBytes) listo(new ErrorWaha(`pesa más de ${mb(maxBytes)}, el tope`, 413));
+          else listo(null, parte);
+        },
+      });
+      try {
+        const origen = r.body ? Readable.fromWeb(r.body) : Readable.from([]);
+        await pipeline(origen, tope, fs.createWriteStream(parcial, { mode: 0o600 }));
+        fs.renameSync(parcial, destino);
+      } catch (e) {
+        fs.rmSync(parcial, { force: true });
+        if (e instanceof ErrorWaha) throw e;
+        throw new ErrorWaha(`se cortó la descarga (${e.cause?.code ?? e.code ?? e.name})`, 503);
+      }
+      return { tamano, tipo: r.headers.get('content-type') ?? 'application/octet-stream' };
+    },
+
+    /**
+     * El adjunto de un mensaje, pedido de nuevo a WAHA (cuando el evento llegó sin archivo o el archivo ya venció:
+     * WAHA borra los suyos a los 3 minutos). Devuelve { url, mimetype, filename, error } o null.
+     */
+    async mediaDeMensaje(chatId, mensajeId, sesion = session) {
+      const r = await llamar(`/api/${enc(sesion)}/chats/${enc(chatId)}/messages/${enc(mensajeId)}?downloadMedia=true`, { timeoutMs: 5 * 60_000 });
+      if (!r.ok) throw new ErrorWaha(`WAHA no encontró el mensaje (${r.status}).`, r.status === 404 ? 404 : 502);
+      const d = await r.json().catch(() => null);
+      return d?.media ?? null;
     },
   };
 

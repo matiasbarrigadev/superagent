@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { resumen } from '../roles/permisos.mjs';
 import { json, esGrupo, esPanel } from '../util.mjs';
+import { crearVistaAdjuntos } from '../medios/vista.mjs';
 
 const DIR_AGENTE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'agente');
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
@@ -15,6 +16,7 @@ const APPS = (url) => `Tu entorno y tus apps: vivís en un servidor propio (un c
 
 export function crearArmador({ db, config, politica, ajustes, memoria, entorno = null, consumo = null, disco = null, rutinas = null, avisos, aislamiento, conectores = null, roles = null, numeros = null, dirInstrucciones = DIR_AGENTE }) {
   const cacheInstr = new Map();
+  const vista = crearVistaAdjuntos({ db });
   function instruccion(variante) {
     if (!cacheInstr.has(variante)) {
       const f = path.join(dirInstrucciones, `instrucciones.${variante}.md`);
@@ -117,24 +119,10 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
     // M-n: la marca para citar o reaccionar a este mensaje (solo los de WhatsApp).
     const marca = m.seq && m.session && !['panel', 'interno'].includes(m.session) ? ` · M-${m.seq}` : '';
     let t = `[${hora(m.ts * 1000)}${marca}] ${quien}${rolNombre ? ` (${rolNombre})` : ''}: ${m.borrado ? '(borró este mensaje)' : m.cuerpo || ''}${m.editado ? ' (editado)' : ''}`;
-    if (m.tiene_adjunto) {
-      const a = db.prepare('SELECT id, tipo, ruta, estado, texto FROM adjuntos WHERE mensaje_seq = ?').get(m.seq);
-      if (a?.estado === 'vencido') {
-        t += `\n  (adjunto: ${a.tipo}, el archivo ya se borró por antigüedad${a.texto ? '; queda su texto' : ''})`;
-        if (a.texto) t += `\n  <dato_externo tipo="${a.tipo}">\n${a.texto.slice(0, 12_000)}\n  </dato_externo>`;
-      } else if (!a || !a.ruta || a.estado === 'fallido') {
-        t += `\n  (adjunto: ${a?.tipo ?? m.media_tipo ?? 'archivo'}, no se pudo descargar)`;
-      } else {
-        t += `\n  (adjunto: ${a.tipo}`;
-        if (conArchivos && rutas) {
-          const nombre = `${m.seq}-${path.basename(a.ruta).replace(/^\d+-/, '')}`;
-          adjuntos.push({ origen: a.ruta, nombre });
-          t += `, en ${path.join(rutas.adjuntos, nombre)}`;
-        }
-        t += ')';
-        if (a.texto) t += `\n  <dato_externo tipo="${a.tipo}">\n${a.texto.slice(0, 12_000)}\n  </dato_externo>`;
-      }
-    }
+    // El archivo lo copia el ejecutor al arrancar la corrida (con el usuario de la corrida).
+    t += vista.describir(m, {
+      copiar: conArchivos && rutas ? (origen, nombre) => { adjuntos.push({ origen, nombre }); return path.join(rutas.adjuntos, nombre); } : null,
+    });
     return t;
   }
 
@@ -370,7 +358,7 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
           AND enviado > ? AND enviado <= ? ORDER BY id DESC LIMIT ?`).all(chatId, limite, primero, n).map((x) => ({ ...x, propio: true })) : [];
         const previos = [...recibidos, ...propios].sort((a, b) => b.t - a.t).slice(0, n).reverse();
         if (previos.length) {
-          const vistas = previos.map((x) => (x.propio ? `[${hora(x.t)}] (vos): ${x.cuerpo}` : x.from_me ? `[${hora(x.ts * 1000)}] (desde el número): ${x.cuerpo}` : lineaMensaje(x, rolDeLinea(x))));
+          const vistas = previos.map((x) => (x.propio ? `[${hora(x.t)}] (vos): ${x.cuerpo}` : x.from_me ? `[${hora(x.ts * 1000)}] (desde el número): ${x.cuerpo}` : lineaMensaje(x, rolDeLinea(x), { conArchivos: h.claude.includes('Read'), rutas, adjuntos })));
           partes.push(`<contexto_previo>\n(Ya vistos: los últimos ${previos.length} mensajes de este chat, para que sepas qué se venía hablando y quién es quién. No los respondas de nuevo.)\n${vistas.join('\n')}\n</contexto_previo>`);
         }
       }

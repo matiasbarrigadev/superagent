@@ -19,7 +19,7 @@ function wahaFalso() {
     llamadas,
     telefonoDeLid: async (lid) => { llamadas.push(['lid', lid]); return lid === '111122223333444@lid' ? '5491166667777' : lid === '222233334444555@lid' ? '5491188889999' : null; },
     lidDeTelefono: async () => '999988887777666@lid',
-    descargar: async (url) => { llamadas.push(['descargar', url]); return { datos: Buffer.from('%PDF-1.4 prueba'), tipo: 'application/pdf' }; },
+    descargarA: async (url, destino) => { llamadas.push(['descargar', url]); fs.writeFileSync(destino, '%PDF-1.4 prueba'); return { tamano: 15, tipo: 'application/pdf' }; },
     enviarTexto: async (chatId, texto, o) => { llamadas.push(['texto', chatId, texto, o?.responderA ?? null]); return 'id'; },
   };
 }

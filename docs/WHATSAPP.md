@@ -115,6 +115,16 @@ cuida solo, para todas las instalaciones:
 - **Ubicaciones** (con link al mapa) y **contactos** que mandó el agente, como tarjeta.
 - Reacciones, "editado" y "Se eliminó este mensaje".
 
+Cómo llegan los adjuntos al agente:
+
+- WAHA baja cada archivo apenas llega (es su valor por defecto: no hace falta ninguna variable). Si el evento
+  avisa que hay un archivo pero viene sin él, Superagent se lo vuelve a pedir a WAHA; si tampoco puede, el adjunto
+  queda como "no se pudo descargar" con el motivo, y el agente lo ve así.
+- El archivo se baja a disco por partes, sin pasar entero por memoria. Tope por archivo: el de WhatsApp (2 GB);
+  se baja con `SUPERAGENT_ADJUNTO_MAX_MB`. No se baja si el disco quedaría con menos de 512 MB libres.
+- El agente recibe el archivo en su carpeta y su texto (transcripción, OCR) también cuando llega a mitad de una
+  respuesta, y cuando lo trae con ampliar_contexto o buscar_mensajes (los de los últimos 10 mensajes con archivo).
+
 Seguridad de los adjuntos:
 
 - Solo se muestran en la página los tipos que el navegador no puede ejecutar: fotos sin SVG, audio, video y PDF.

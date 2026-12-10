@@ -12,10 +12,11 @@ import { esGrupo } from '../util.mjs';
 const MAX_CONTEXTO = 100;
 const MAX_RESULTADOS = 30;
 const ESCANEO = 5000;
+const MAX_COPIAS = 10;
 
 export const sinAcentos = (s) => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
-export function crearHistorial({ db, ajustes, politica = null, numeros = null, reloj = () => Date.now() }) {
+export function crearHistorial({ db, ajustes, politica = null, numeros = null, reloj = () => Date.now(), adjunto = null }) {
   const zona = () => ajustes.get('zona_horaria', 'UTC') || 'UTC';
   function hora(ms) {
     try {
@@ -131,7 +132,22 @@ export function crearHistorial({ db, ajustes, politica = null, numeros = null, r
     const cliente = clienteDe(x.chat_id) ?? 1;
     return politica.rolDe(x.persona_id, cliente)?.nombre ?? null;
   }
-  function linea(x, { conChat = false } = {}) {
+  /**
+   * Adjuntos en el historial: el tipo, su texto (recortado) o por qué no está; a quien lee archivos se le copian los
+   * de los últimos MAX_COPIAS mensajes con archivo del resultado (los demás se piden con alrededor: M-n).
+   */
+  function conAdjuntos(ctx, filasR) {
+    const conArchivo = filasR.filter((x) => x.tiene_adjunto && !x.propio && !x.from_me && !x.borrado);
+    const copiar = new Set(conArchivo.slice(-MAX_COPIAS).map((x) => x.seq));
+    return (x) => {
+      if (!x.tiene_adjunto || x.propio || x.from_me || x.borrado) return '';
+      if (!adjunto) return ' (adjunto)';
+      const sinCopia = ctx?.conArchivos && !copiar.has(x.seq) ? `\n  (archivo sin copiar: para tenerlo, buscar_mensajes con alrededor: M-${x.seq})` : '';
+      return adjunto(copiar.has(x.seq) ? ctx : { ...ctx, conArchivos: false }, x, 1500) + sinCopia;
+    };
+  }
+
+  function linea(x, { conChat = false, adj = () => (x.tiene_adjunto ? ' (adjunto)' : '') } = {}) {
     const donde = conChat ? `${x.nombre_chat || x.chat_id} · ` : '';
     if (x.propio) return `[${donde}${hora(x.t)} · S-${x.id}] (vos): ${x.cuerpo ?? ''}`;
     const marca = x.session && x.session !== 'panel' ? ` · M-${x.seq}` : '';
@@ -139,8 +155,7 @@ export function crearHistorial({ db, ajustes, politica = null, numeros = null, r
     if (x.from_me) return `[${donde}${cuando}${marca}] (desde el número): ${x.cuerpo ?? ''}`;
     const quien = x.nombre_persona || x.nombre_remitente || (x.telefono ? `+${x.telefono}` : 'Alguien');
     const rol = rolDe(x);
-    const adj = x.tiene_adjunto ? ' (adjunto)' : '';
-    return `[${donde}${cuando}${marca}] ${quien}${rol ? ` (${rol})` : ''}: ${x.borrado ? '(borró este mensaje)' : x.cuerpo ?? ''}${adj}${x.editado ? ' (editado)' : ''}`;
+    return `[${donde}${cuando}${marca}] ${quien}${rol ? ` (${rol})` : ''}: ${x.borrado ? '(borró este mensaje)' : x.cuerpo ?? ''}${x.editado ? ' (editado)' : ''}${adj(x)}`;
   }
 
   /** Aviso si los mensajes de esos chats se borran por antigüedad y lo pedido llega más atrás. */
@@ -169,7 +184,8 @@ export function crearHistorial({ db, ajustes, politica = null, numeros = null, r
     const r = filas([ctx.chatId], { antesSeq, limite: cant, corrida: ctx.corridaId ?? null });
     if (!r.length) return `No hay mensajes guardados${antesSeq ? ` antes de M-${antesSeq}` : ''} en esta conversación.${avisoAntiguedad([ctx.chatId], null)}`;
     const cab = `(Historial: ${r.length} mensaje${r.length === 1 ? '' : 's'} de esta conversación${antesSeq ? ` antes de M-${antesSeq}` : ''}, del más viejo al más nuevo. Ya los viste o son anteriores: no los respondas de nuevo.)`;
-    return `${cab}\n${r.map((x) => linea(x)).join('\n')}${r.length < cant ? avisoAntiguedad([ctx.chatId], null) : ''}`;
+    const adj = conAdjuntos(ctx, r);
+    return `${cab}\n${r.map((x) => linea(x, { adj })).join('\n')}${r.length < cant ? avisoAntiguedad([ctx.chatId], null) : ''}`;
   }
 
   function buscar(ctx, { texto = '', desde = null, hasta = null, alrededor = null, chat = null } = {}) {
@@ -182,7 +198,8 @@ export function crearHistorial({ db, ajustes, politica = null, numeros = null, r
       const despues = filas([m.chat_id], { despuesSeq: m.seq, limite: 7, orden: 'ASC' });
       const vistos = new Set();
       const r = [...antes, ...despues].filter((x) => { const k = x.propio ? `S${x.id}` : `M${x.seq}`; if (vistos.has(k)) return false; vistos.add(k); return true; });
-      return `(Alrededor de M-${m.seq}${m.chat_id !== ctx.chatId ? `, en ${db.prepare('SELECT nombre FROM chats WHERE id = ?').get(m.chat_id)?.nombre ?? m.chat_id}` : ''}: ${r.length} mensajes en orden.)\n${r.map((x) => linea(x)).join('\n')}`;
+      const adj = conAdjuntos(ctx, r);
+      return `(Alrededor de M-${m.seq}${m.chat_id !== ctx.chatId ? `, en ${db.prepare('SELECT nombre FROM chats WHERE id = ?').get(m.chat_id)?.nombre ?? m.chat_id}` : ''}: ${r.length} mensajes en orden.)\n${r.map((x) => linea(x, { adj })).join('\n')}`;
     }
     const palabras = sinAcentos(texto).split(/\s+/).filter((w) => w.length >= 2);
     const d = aMs(desde), h = aMs(hasta, true);
@@ -193,7 +210,8 @@ export function crearHistorial({ db, ajustes, politica = null, numeros = null, r
     const que = [palabras.length ? `"${String(texto).trim()}"` : null, d != null ? `desde ${hora(d)}` : null, h != null ? `hasta ${hora(h)}` : null].filter(Boolean).join(', ');
     const aviso = avisoAntiguedad(chats, d);
     if (!r.length) return `No encontré mensajes (${que}) en ${donde}.${aviso}`;
-    return `(${r.length === MAX_RESULTADOS ? `Los ${MAX_RESULTADOS} más recientes` : r.length} resultado${r.length === 1 ? '' : 's'} para ${que} en ${donde}, en orden. Para ver lo que se habló alrededor de uno: buscar_mensajes con alrededor: M-n.)\n${r.map((x) => linea(x, { conChat })).join('\n')}${aviso}`;
+    const adj = conAdjuntos(ctx, r);
+    return `(${r.length === MAX_RESULTADOS ? `Los ${MAX_RESULTADOS} más recientes` : r.length} resultado${r.length === 1 ? '' : 's'} para ${que} en ${donde}, en orden. Para ver lo que se habló alrededor de uno: buscar_mensajes con alrededor: M-n.)\n${r.map((x) => linea(x, { conChat, adj })).join('\n')}${aviso}`;
   }
 
   return { ampliar, buscar, aMs };

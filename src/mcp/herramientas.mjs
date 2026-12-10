@@ -16,6 +16,7 @@ import { fichaRol, fichaConector } from '../roles/ficha.mjs';
 import { huellaPaquete } from '../servicios/paquetes.mjs';
 import { grupoDeAprobaciones } from '../servicios/ruta-aprobaciones.mjs';
 import { crearHistorial } from './historial.mjs';
+import { crearVistaAdjuntos } from '../medios/vista.mjs';
 
 const texto = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
 
@@ -70,7 +71,18 @@ export const rutaPanelPermitida = (ruta, metodo = 'GET') => !PANEL_FUERA.some((r
   && !(metodo !== 'GET' && /^\/api\/(motores|disco)(\/|$)/.test(ruta));
 
 export function crearHerramientas({ db, politica = null, rutaAprobaciones = null, despertarSegunRuta = null, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
-  const historial = crearHistorial({ db, ajustes, politica, numeros, reloj });
+  const vista = crearVistaAdjuntos({ db });
+  /**
+   * El adjunto de un mensaje que le aparece a una corrida en curso (entró mientras procesaba, o lo trajo del
+   * historial): quien puede leer archivos lo recibe ya copiado en su carpeta de adjuntos.
+   */
+  const adjuntoEnCorrida = (ctx, m, maxTexto = 4000) => vista.describir(m, {
+    maxTexto,
+    copiar: ctx?.conArchivos && ctx.rutas?.adjuntos && aislamiento?.copiarAdentro
+      ? (origen, nombre) => { const destino = path.join(ctx.rutas.adjuntos, nombre); aislamiento.copiarAdentro(origen, destino, ctx.usuario); return destino; }
+      : null,
+  });
+  const historial = crearHistorial({ db, ajustes, politica, numeros, reloj, adjunto: adjuntoEnCorrida });
   const publicarAhora = (d, o) => publicador.publicarAhora(d, o);
   const activarInstrucciones = (v, quien) => publicador.activarInstrucciones(v, quien);
   const politicaDe = (ctx, accion) => {
@@ -201,12 +213,12 @@ export function crearHerramientas({ db, politica = null, rutaAprobaciones = null
         // Justo antes de enviar: si entró algo nuevo en este chat mientras procesaba, no sale todavía; el agente lo ve
         // y decide si su respuesta sigue valiendo (la vuelve a mandar igual o corregida).
         if (ctx.ultimoSeq && ajustes.bool('revisar_antes_de_enviar', true)) {
-          const nuevos = db.prepare(`SELECT m.seq, m.ts, m.cuerpo, COALESCE(p.nombre, m.nombre_remitente, m.telefono, 'Alguien') AS quien FROM mensajes m
+          const nuevos = db.prepare(`SELECT m.seq, m.ts, m.cuerpo, m.tiene_adjunto, m.media_tipo, COALESCE(p.nombre, m.nombre_remitente, m.telefono, 'Alguien') AS quien FROM mensajes m
             LEFT JOIN personas p ON p.id = m.persona_id WHERE m.chat_id = ? AND m.seq > ? AND m.from_me = 0 AND m.tipo != 'evento' ORDER BY m.seq LIMIT 20`)
             .all(ctx.chatId, ctx.vistoHasta ?? ctx.ultimoSeq);
           if (nuevos.length) {
             ctx.vistoHasta = nuevos.at(-1).seq;
-            const lineas = nuevos.map((x) => `[M-${x.seq}] ${x.quien}: ${String(x.cuerpo ?? '').slice(0, 1000)}`).join('\n');
+            const lineas = nuevos.map((x) => `[M-${x.seq}] ${x.quien}: ${String(x.cuerpo ?? '').slice(0, 1000)}${adjuntoEnCorrida(ctx, x)}`).join('\n');
             return `No lo envié todavía: mientras procesabas llegaron ${nuevos.length} mensaje(s) nuevo(s) en este chat:\n${lineas}\nRevisá si cambian lo que ibas a decir (y a quién) y volvé a llamar a responder, con el mismo texto o corregido. Si ya lo cubrís en esta respuesta, no hace falta contestarlos aparte después.`;
           }
         }

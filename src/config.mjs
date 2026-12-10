@@ -45,6 +45,8 @@ export function cargarConfig(env = process.env) {
     },
     // Guarda los webhooks crudos en /data/grabaciones para armar payloads de prueba reales.
     grabarWebhooks: env.SUPERAGENT_GRABAR_WEBHOOKS === '1',
+    // Tope de un adjunto de WhatsApp (MB). Por defecto el de WhatsApp (2 GB): se baja a disco, sin pasar por memoria.
+    adjuntoMaxBytes: Math.max(1, Number(env.SUPERAGENT_ADJUNTO_MAX_MB) || 2048) * 1024 * 1024,
     sessionSecret: secretos.SUPERAGENT_SESSION_SECRET,
     waha: {
       url: wahaUrl.replace(/\/$/, ''),

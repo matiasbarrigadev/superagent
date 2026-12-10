@@ -162,21 +162,57 @@ export function crearIngesta({ db, waha = null, numeros = null, config = {}, aju
     }
   }
 
-  async function descargarAdjunto(seq, media) {
-    if (!dirAdjuntos || !waha?.descargar || !media?.url) return;
-    const nombre = String(media.filename ?? `adjunto-${seq}${extensionDe(media.mimetype)}`).replace(/[^\w.\-]+/g, '_').slice(-80);
+  /**
+   * Adjunto de un mensaje. Siempre deja su fila en `adjuntos`: si no se puede bajar, queda 'fallido' con el motivo,
+   * así el agente sabe que había un archivo y por qué no lo tiene. Si el evento llegó sin URL (WAHA no lo bajó) o la
+   * URL ya venció, se le pide el mensaje de nuevo a WAHA con el archivo.
+   */
+  async function descargarAdjunto(seq, { media = {}, chatWa, mensajeId, sesion, tipoWa = null }) {
+    if (!dirAdjuntos) return;
+    const mime = media.mimetype ?? null;
+    const tipo = mime ? tipoAdjunto(mime) : (TIPO_WA[String(tipoWa ?? '').toLowerCase()] ?? 'documento');
     const id = Number(db.prepare('INSERT INTO adjuntos (mensaje_seq, tipo, mime, nombre, estado, creado) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(seq, tipoAdjunto(media.mimetype), media.mimetype ?? null, media.filename ?? null, 'pendiente', Date.now()).lastInsertRowid);
+      .run(seq, tipo, mime, media.filename ?? null, 'pendiente', Date.now()).lastInsertRowid);
+    const fallar = (motivo) => {
+      db.prepare("UPDATE adjuntos SET estado = 'fallido', procesado = 2, error = ? WHERE id = ?").run(String(motivo).slice(0, 300), id);
+      log.warn('[ingesta] adjunto', seq, motivo);
+    };
+    if (!waha?.descargarA) return fallar('no hay conexión con WhatsApp para bajarlo');
+    let url = media.url ?? null, info = media, pedido = false, motivo = media.error ? `WAHA no lo bajó (${textoError(media.error)})` : null;
+    const pedirDeNuevo = async () => {
+      pedido = true;
+      if (!waha.mediaDeMensaje || !chatWa || !mensajeId) return;
+      try {
+        const m = await waha.mediaDeMensaje(chatWa, mensajeId, sesion);
+        if (m?.url) { url = m.url; info = { ...info, ...m }; } else if (m?.error) motivo = `WAHA no lo bajó (${textoError(m.error)})`;
+      } catch (e) { motivo = motivo ?? e.message; }
+    };
+    if (!url) await pedirDeNuevo();
+    if (!url) return fallar(motivo ?? 'WAHA avisó que había un archivo pero no lo bajó');
+    const mimeFinal = info.mimetype ?? mime;
+    const nombre = String(info.filename ?? `adjunto-${seq}${extensionDe(mimeFinal)}`).replace(/[^\w.\-]+/g, '_').slice(-80);
+    if (mimeFinal !== mime || info.filename !== media.filename) {
+      db.prepare('UPDATE adjuntos SET mime = ?, nombre = ?, tipo = ? WHERE id = ?').run(mimeFinal, info.filename ?? null, mimeFinal ? tipoAdjunto(mimeFinal) : tipo, id);
+    }
     try {
-      const { datos } = await waha.descargar(media.url);
       fs.mkdirSync(dirAdjuntos, { recursive: true });
       const ruta = path.join(dirAdjuntos, `${seq}-${nombre}`);
-      fs.writeFileSync(ruta, datos);
-      db.prepare("UPDATE adjuntos SET ruta = ?, tamano = ?, estado = 'listo' WHERE id = ?").run(ruta, datos.length, id);
+      const opciones = { maxBytes: config.adjuntoMaxBytes ?? 2048 * 1024 * 1024, libreMinimo: 512 * 1024 * 1024 };
+      let r;
+      try {
+        r = await waha.descargarA(url, ruta, opciones);
+      } catch (e) {
+        // La URL venció o WAHA se reinició: una vez más, con el mensaje pedido de nuevo.
+        if (pedido || ![404, 502, 503].includes(e.status)) throw e;
+        const antes = url;
+        await pedirDeNuevo();
+        if (!url || url === antes) throw e;
+        r = await waha.descargarA(url, ruta, opciones);
+      }
+      db.prepare("UPDATE adjuntos SET ruta = ?, tamano = ?, estado = 'listo', error = NULL WHERE id = ?").run(ruta, r.tamano, id);
       alAdjunto(id);
     } catch (e) {
-      db.prepare("UPDATE adjuntos SET estado = 'fallido', procesado = 2 WHERE id = ?").run(id);
-      log.warn('[ingesta] adjunto', seq, e.message);
+      fallar(e.message);
     }
   }
 
@@ -264,6 +300,8 @@ export function crearIngesta({ db, waha = null, numeros = null, config = {}, aju
       ? ([p._data?.Info?.Chat, p.to, p.from].map((x) => normalizarJid(x ?? '')).find((x) => x && x !== yo) ?? normalizarJid(p.to || p.from))
       : normalizarJid(p.from);
     if (!chatId || !p.id || /@broadcast$|@newsletter$/.test(chatId) || chatId === 'status@broadcast') return 'ignorado';
+    // El chat como lo conoce WAHA (antes de pasar un @lid a teléfono): para pedirle de nuevo un adjunto.
+    const chatWa = chatId;
     const grupo = esGrupo(chatId);
     const nombre = p._data?.notifyName ?? p._data?.pushName ?? p._data?.Info?.PushName ?? p.notifyName ?? null;
     const remitenteJid = normalizarJid(grupo ? (p.participant ?? p._data?.Info?.Sender) : (fromMe ? evt.me?.id : chatId));
@@ -338,11 +376,16 @@ export function crearIngesta({ db, waha = null, numeros = null, config = {}, aju
     );
     if (!r.changes) return 'duplicado';
     const seq = Number(r.lastInsertRowid);
-    if (p.hasMedia && p.media?.url) descargarAdjunto(seq, p.media).catch(() => {});
+    // Lo que manda el propio número sin archivo en el evento no se pide de nuevo (es un envío propio).
+    if (p.hasMedia && (p.media?.url || !fromMe)) descargarAdjunto(seq, { media: p.media ?? {}, chatWa, mensajeId: String(p.id), sesion, tipoWa: p._data?.Info?.MediaType ?? p.type }).catch((e) => log.warn('[ingesta] adjunto', seq, e.message));
     if (despierta) alMensaje({ seq, chatId, personaId, grupo, menciona: !!menciona, responde: !!responde, telefono, cuerpo: p.body ?? '', sesion });
     return 'guardado';
   };
 }
+
+// Tipo de medio que informa GOWS (Info.MediaType) cuando el evento no trae el mimetype.
+const TIPO_WA = { image: 'imagen', video: 'video', gif: 'video', audio: 'audio', ptt: 'audio', document: 'documento', sticker: 'imagen' };
+const textoError = (e) => String(typeof e === 'string' ? e : e?.message ?? e?.name ?? JSON.stringify(e)).slice(0, 200);
 
 const EXTENSIONES = { 'audio/ogg': '.ogg', 'audio/mpeg': '.mp3', 'audio/mp4': '.m4a', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'video/mp4': '.mp4', 'application/pdf': '.pdf' };
 export const extensionDe = (mime = '') => EXTENSIONES[String(mime ?? '').split(';')[0].trim()] ?? '';

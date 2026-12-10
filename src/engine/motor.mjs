@@ -293,6 +293,8 @@ export function crearMotor({
       personaOrigen: trabajo?.pedido_por ?? personaId, rol: spec.rol, clienteId: spec.clienteId, proyectoId: chat?.proyecto_id ?? null,
       decidir: spec.decidir, herramientasGateway: spec.herramientasGateway, destinos: spec.destinos, origen, llamadas: [],
       rutas: spec.rutas, usuario: aislamiento && spec.claveAislamiento ? aislamiento.usuarioDe(spec.claveAislamiento) : null,
+      // Puede leer archivos: los adjuntos que le aparecen a mitad de la corrida (o en el historial) se le copian.
+      conArchivos: (spec.herramientasClaude ?? []).includes('Read'),
       trabajo: trabajo ? { id: trabajo.id, proyecto_id: trabajo.proyecto_id ?? null, rama: trabajo.rama ?? null } : null,
       chatOrigen,
       dinamicas: (spec.dinamicas ?? []).map((d) => herramientaDeConector(d, { conectores, aprobaciones })),
@@ -403,9 +405,9 @@ export function crearMotor({
     const nombre = ajustes.get('nombre_agente') || 'el agente';
     const apodos = String(ajustes.get('apodos_agente') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
     const desde = Math.min(...tanda.map((m) => m.seq));
-    const previos = db.prepare(`SELECT m.from_me, m.cuerpo, m.nombre_remitente, p.nombre AS persona FROM mensajes m LEFT JOIN personas p ON p.id = m.persona_id
+    const previos = db.prepare(`SELECT m.from_me, m.cuerpo, m.nombre_remitente, m.tiene_adjunto, m.media_tipo, p.nombre AS persona FROM mensajes m LEFT JOIN personas p ON p.id = m.persona_id
       WHERE m.chat_id = ? AND m.seq < ? AND m.tipo != 'evento' ORDER BY m.seq DESC LIMIT 15`).all(chatId, desde).reverse();
-    const linea = (m, nuevo = false) => `${nuevo ? '>> ' : ''}${m.from_me ? `${nombre} (el agente)` : (m.persona || m.nombre_persona || m.nombre_remitente || 'Alguien')}: ${String(m.cuerpo ?? '').slice(0, 500)}`;
+    const linea = (m, nuevo = false) => `${nuevo ? '>> ' : ''}${m.from_me ? `${nombre} (el agente)` : (m.persona || m.nombre_persona || m.nombre_remitente || 'Alguien')}: ${String(m.cuerpo ?? '').slice(0, 500)}${m.tiene_adjunto ? ` (mandó un archivo${m.media_tipo ? `: ${String(m.media_tipo).split(';')[0]}` : ''})` : ''}`;
     const texto = [`Charla reciente del grupo:`, previos.map((m) => linea(m)).join(SALTO) || '(nada)', '', 'Mensajes nuevos:', tanda.map((m) => linea(m, true)).join(SALTO)].join(SALTO);
     const sistema = `Sos un filtro para un agente de WhatsApp que está en un grupo. El agente se llama ${nombre}${apodos.length ? ` (también le dicen ${apodos.join(', ')})` : ''}. `
       + 'Decidí si los mensajes nuevos (los que empiezan con >>) le hablan al agente o esperan que el agente conteste: lo llaman por un apodo o diminutivo, '
