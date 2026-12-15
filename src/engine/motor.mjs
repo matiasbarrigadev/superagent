@@ -449,7 +449,7 @@ export function crearMotor({
       if (!origen && esGrupo(chatId) && !tanda.some((m) => m.menciona || m.responde_al_agente || m.tipo === 'evento')) {
         const para = await esParaElAgente(chatId, tanda);
         if (!para) {
-          marcar(tanda.map((m) => m.seq), 1);
+          for (const m of tanda) descartar(m, 'filtro_grupo');
           if (vivas.length > tanda.length) programar(chatId, reloj(), 0);
           return;
         }

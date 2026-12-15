@@ -89,6 +89,9 @@ cuida solo, para todas las instalaciones:
   el Propietario; un Tercero ve solo su charla; en un grupo de un cliente, los chats de ese cliente; en un grupo sin
   cliente (un equipo interno), solo ese grupo. Lo que el número no guarda no aparece, y si se borró por antigüedad
   (`dias` de la política del número) lo avisa.
+- **Lo que no se atiende queda con su motivo**: si un mensaje no llega al agente (rol que no puede conversar, grupo
+  apagado, solo menciones, filtro del grupo, número sin alta) se guarda por qué, y se ve en "Ver al agente". El
+  Propietario también puede preguntárselo al agente (`mensajes_sin_atender`): persona, chat, hora y motivo, sin contenido.
 - **Nunca en ráfaga a varios**: lo que sale sin que esa persona haya escrito en los últimos 15 minutos (avisos del
   sistema, difusiones, el agente escribiéndole a varios) va de a un destinatario por vez, con 60 a 150 s al azar entre
   uno y otro (`cadencia_min_seg`, `cadencia_max_seg`; nunca menos de 60). Si el mismo texto exacto ya le llegó a otra

@@ -4,7 +4,7 @@
 // resuelve referencias por nombre o teléfono, nunca por ids internos. Nunca lleva valores de secretos.
 import crypto from 'node:crypto';
 import { SECCIONES } from './memoria.mjs';
-import { normalizar } from '../roles/permisos.mjs';
+import { combinar, normalizar } from '../roles/permisos.mjs';
 import { proxima, zonaValida } from '../rutinas/cron.mjs';
 import { auditar } from '../db/index.mjs';
 import { json, soloDigitos } from '../util.mjs';
@@ -139,8 +139,9 @@ export function crearPaquetes({ db, roles, memoria, numeros = null, entorno = nu
     try {
       // Roles (antes que las personas que los usan).
       for (const r of lista(p.roles)) {
-        const n = txt(r.nombre, 40), perm = normalizar(r.permisos);
+        const n = txt(r.nombre, 40);
         const ya = db.prepare('SELECT * FROM roles WHERE nombre = ?').get(n);
+        const perm = combinar(ya?.permisos, r.permisos);
         if (!ya) { plan.crear.push(`rol "${n}"`); nuevos.roles.add(n); hacer(() => roles.crearRol(actor, { nombre: n, descripcion: r.descripcion, permisos: perm })); }
         else if (ya.predefinido) plan.omitir.push(`rol "${n}" (predefinido)`);
         else if (JSON.stringify(normalizar(ya.permisos)) !== JSON.stringify(perm) || (r.descripcion != null && r.descripcion !== ya.descripcion)) {

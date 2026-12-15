@@ -36,6 +36,13 @@ export function normalizar(p) {
   return out;
 }
 
+/** Cambio parcial de un rol: lo que no viene (o trae un valor que no existe) queda como estaba, nunca baja solo. */
+export function combinar(actual, cambios) {
+  const out = normalizar(actual);
+  for (const [k, def] of Object.entries(PERMISOS)) if (def.niveles.includes(cambios?.[k])) out[k] = cambios[k];
+  return out;
+}
+
 export const nivel = (permiso, valor) => PERMISOS[permiso].niveles.indexOf(valor);
 
 /** Permisos de `pedido` que superan a `tope` (vacío si ninguno). */

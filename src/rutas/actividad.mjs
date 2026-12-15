@@ -3,12 +3,7 @@
 import { streamSSE } from 'hono/streaming';
 import { resumirTurno } from '../servicios/actividad.mjs';
 
-const MOTIVOS = {
-  chat_inactivo: 'el chat está apagado',
-  contexto: 'grupo sin mención (lo lee como contexto)',
-  sin_conversar: 'su rol no puede conversar',
-  sin_alta: 'número sin alta (no se le responde hasta darlo de alta)',
-};
+import { MOTIVOS } from '../servicios/atencion.mjs';
 
 export function montarActividad(app, { db, nucleo }) {
   const nombreChat = (ch, id) => ch?.nombre || ch?.persona || (ch?.telefono ? `+${ch.telefono}` : null) || (String(id).startsWith('panel:') ? 'Panel' : String(id ?? '').split('@')[0]);

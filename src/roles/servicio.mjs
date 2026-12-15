@@ -1,6 +1,6 @@
 // Personas y roles con las reglas fijas (TEORIA §2.5):
 // siempre hay un Propietario, el rol Propietario no se edita y nadie da permisos que no tiene.
-import { normalizar, excesos } from './permisos.mjs';
+import { combinar, normalizar, excesos } from './permisos.mjs';
 import { auditar } from '../db/index.mjs';
 import { soloDigitos } from '../util.mjs';
 
@@ -41,7 +41,7 @@ export function crearRoles({ db, politica, alAlta = null }) {
   function editarRol(actor, id, { nombre, descripcion, permisos }) {
     const r = rolOError(id);
     if (r.nombre === 'Propietario' && r.predefinido) throw new ErrorRoles('El rol Propietario no se puede editar.', 403);
-    const p = permisos ? normalizar(permisos) : normalizar(r.permisos);
+    const p = combinar(r.permisos, permisos);
     const pasa = excesos(actor.permisos, p);
     if (pasa.length) throw new ErrorRoles(`No podés dar permisos que no tenés: ${pasa.join(', ')}.`, 403);
     const n = nombre != null && !r.predefinido ? validarNombre(nombre) : r.nombre;

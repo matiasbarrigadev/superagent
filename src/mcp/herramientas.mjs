@@ -2,7 +2,7 @@
 // la decisión final se toma acá, con la persona de origen de la corrida.
 import { ErrorHerramienta } from './servidor.mjs';
 import { SECCIONES } from '../servicios/memoria.mjs';
-import { normalizar, excesos, PERMISOS } from '../roles/permisos.mjs';
+import { normalizar, combinar, excesos, PERMISOS } from '../roles/permisos.mjs';
 import { proxima, zonaValida } from '../rutinas/cron.mjs';
 import { auditar } from '../db/index.mjs';
 import { diffTexto } from '../codigo/publicar.mjs';
@@ -16,6 +16,7 @@ import { fichaRol, fichaConector } from '../roles/ficha.mjs';
 import { huellaPaquete } from '../servicios/paquetes.mjs';
 import { grupoDeAprobaciones } from '../servicios/ruta-aprobaciones.mjs';
 import { crearHistorial } from './historial.mjs';
+import { crearAtencion } from '../servicios/atencion.mjs';
 import { crearVistaAdjuntos } from '../medios/vista.mjs';
 
 const texto = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
@@ -82,6 +83,7 @@ export function crearHerramientas({ db, politica = null, rutaAprobaciones = null
       ? (origen, nombre) => { const destino = path.join(ctx.rutas.adjuntos, nombre); aislamiento.copiarAdentro(origen, destino, ctx.usuario); return destino; }
       : null,
   });
+  const atencion = crearAtencion({ db, ajustes, reloj });
   const historial = crearHistorial({ db, ajustes, politica, numeros, reloj, adjunto: adjuntoEnCorrida });
   const publicarAhora = (d, o) => publicador.publicarAhora(d, o);
   const activarInstrucciones = (v, quien) => publicador.activarInstrucciones(v, quien);
@@ -112,7 +114,7 @@ export function crearHerramientas({ db, politica = null, rutaAprobaciones = null
       const actual = db.prepare('SELECT nombre, descripcion, permisos FROM roles WHERE id = ?').get(Number(rolId));
       if (!actual) return 'Ese rol no existe.';
       if (metodo === 'DELETE') return `Se borra el rol "${actual.nombre}". Así estaba:\n${fichaRol(db, actual)}`;
-      const permisos = { ...normalizar(actual.permisos), ...(cuerpo.permisos ?? {}) };
+      const permisos = combinar(actual.permisos, cuerpo.permisos);
       return `Antes:\n${fichaRol(db, actual)}\nDespués:\n${fichaRol(db, { nombre: cuerpo.nombre ?? actual.nombre, descripcion: cuerpo.descripcion ?? actual.descripcion, permisos })}`;
     }
     if (conId) {
@@ -1377,6 +1379,21 @@ Las charlas que cambian de motor arrancan una conversación nueva (con la memori
       ejecutar(ctx, { motivo }) {
         ctx.noResponde = String(motivo ?? '').trim().slice(0, 300) || 'sin motivo';
         return 'Anotado. No respondas nada.';
+      },
+    },
+
+    mensajes_sin_atender: {
+      descripcion: 'Solo el Propietario: los mensajes de WhatsApp de personas dadas de alta que quedaron sin respuesta tuya, con el motivo que registró el sistema (su rol no puede conversar, el grupo está apagado, solo menciones, el filtro del grupo, decidiste no responder, terminaste sin enviar nada, falló). Usala cuando pregunten por qué no le contestaste a alguien, antes de dar una causa. Trae persona, chat, hora y M-n, sin el contenido. Si el motivo es una configuración (rol o chat), contale cuál es y ofrecele cambiarla.',
+      esquema: {
+        type: 'object',
+        properties: {
+          persona: { type: 'string', description: 'Parte del nombre o del teléfono (opcional).' },
+          dias: { type: 'integer', description: 'Cuántos días para atrás (1 a 90, por defecto 7).' },
+        },
+      },
+      ejecutar(ctx, args) {
+        if (ctx.decidir('aprobar').decision !== 'permitir') throw new ErrorHerramienta('Solo el Propietario consulta los mensajes sin atender.');
+        return atencion.informe(args ?? {});
       },
     },
 
