@@ -5,6 +5,10 @@ import { Hono } from 'hono';
 
 const PROTOCOLO = '2025-06-18';
 
+// Claude Code no carga de entrada las herramientas de un MCP: las busca cuando las necesita. Las de contestar hacen falta
+// en todos los turnos; si no están a la vista, a veces escribe la respuesta como texto final y no le llega a nadie.
+const SIEMPRE_CARGADAS = new Set(['responder', 'no_responder', 'reaccionar']);
+
 export class ErrorHerramienta extends Error {}
 
 export function crearServidorMcp({ herramientas, version = '0.0.0', log = console }) {
@@ -27,7 +31,7 @@ export function crearServidorMcp({ herramientas, version = '0.0.0', log = consol
     return ctx.herramientasGateway
       .map((n) => [n, definicion(ctx, n)])
       .filter(([, d]) => d)
-      .map(([n, d]) => ({ name: n, description: d.descripcion, inputSchema: d.esquema }));
+      .map(([n, d]) => ({ name: n, description: d.descripcion, inputSchema: d.esquema, ...(SIEMPRE_CARGADAS.has(n) ? { _meta: { 'anthropic/alwaysLoad': true } } : {}) }));
   }
 
   /** Llama una herramienta como lo haría el agente (lo usan el HTTP y los tests). */

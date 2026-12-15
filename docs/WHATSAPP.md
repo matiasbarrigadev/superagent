@@ -89,6 +89,9 @@ cuida solo, para todas las instalaciones:
   el Propietario; un Tercero ve solo su charla; en un grupo de un cliente, los chats de ese cliente; en un grupo sin
   cliente (un equipo interno), solo ese grupo. Lo que el número no guarda no aparece, y si se borró por antigüedad
   (`dias` de la política del número) lo avisa.
+- **Ninguna respuesta queda escrita sin enviar**: `responder` y `no_responder` están siempre cargadas, en todos los
+  roles. Si el agente termina un turno sin usar ninguna, el gateway se lo avisa una vez y él decide si contesta o deja el
+  motivo (`insistir_sin_respuesta`, prendido por defecto).
 - **Lo que no se atiende queda con su motivo**: si un mensaje no llega al agente (rol que no puede conversar, grupo
   apagado, solo menciones, filtro del grupo, número sin alta) se guarda por qué, y se ve en "Ver al agente". El
   Propietario también puede preguntárselo al agente (`mensajes_sin_atender`): persona, chat, hora y motivo, sin contenido.

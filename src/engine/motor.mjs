@@ -10,6 +10,16 @@ import { auditar } from '../db/index.mjs';
 const SALTO = String.fromCharCode(10);
 import { herramientaDeConector } from '../mcp/herramientas.mjs';
 
+const SIN_RESPUESTA = '(gateway) Terminaste el turno sin usar `responder` ni `no_responder`, así que a la persona no le llegó nada: lo que escribís como texto final no se envía. '
+  + 'Si era tu respuesta, mandala ahora con `responder`. Si ya le contestaste o no hace falta contestar, usá `no_responder` con el motivo. No repitas lo que ya enviaste ni rehagas lo que ya hiciste.';
+
+/** Consumo de las dos vueltas de un mismo turno; el contexto es el de la última. */
+function sumarUso(a, b) {
+  if (!a || !b) return b ?? a;
+  const mas = (k) => (a[k] == null && b[k] == null ? null : (a[k] ?? 0) + (b[k] ?? 0));
+  return { ...a, entrada: mas('entrada'), cache: mas('cache'), salida: mas('salida'), costo: mas('costo'), turnos: mas('turnos'), contexto: b.contexto ?? a.contexto };
+}
+
 const ES_DESPERTAR_PROPIO = /^(rutina|entrada):/;
 
 export function crearMotor({
@@ -336,6 +346,14 @@ export function crearMotor({
         db.prepare('DELETE FROM sesiones_claude WHERE chat_id = ? AND clave = ?').run(chatId, spec.clave);
         sid = crypto.randomUUID();
         r = await ejecutar(spec, { sesion: sid, nueva: true, timeoutMs });
+      }
+      // Terminó sin enviar nada ni decir por qué: se le avisa una vez, en la misma sesión, y decide el agente.
+      if (r.ok && tipo === 'orquestador' && !ctx.respondio && !ctx.noResponde && mensajes.some((m) => m.tipo !== 'evento')
+        && !pausada() && ajustes.bool('insistir_sin_respuesta', true)) {
+        const otra = await ejecutar({ ...spec, prompt: SIN_RESPUESTA, preparar: null, adjuntos: [] }, { sesion: r.sessionId ?? sid, nueva: false, timeoutMs });
+        // Si esta vuelta falla, vale la primera: el mensaje ya se leyó y no se procesa de nuevo.
+        const uso = sumarUso(r.uso, otra.uso);
+        r = otra.ok ? { ...otra, sessionId: otra.sessionId ?? r.sessionId, uso } : { ...r, uso };
       }
       if (r.ok && tipo !== 'trabajo') guardarSesion(chatId, spec.clave, r.sessionId ?? sid);
       r.sessionId = r.sessionId ?? sid;

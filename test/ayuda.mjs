@@ -84,6 +84,8 @@ export function armar({ contextoPrevio = false, waha = {}, claude = {}, guion = 
   const db = abrirBase(':memory:');
   // Los guiones viejos miran todo el prompt: el contexto previo del chat se prende solo en los tests que lo prueban.
   if (!contextoPrevio) db.prepare("INSERT INTO ajustes (clave, valor) VALUES ('contexto_previos', '0') ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor").run();
+  // Muchos guiones terminan sin responder a propósito: la insistencia se prende solo en los tests que la prueban.
+  db.prepare("INSERT INTO ajustes (clave, valor) VALUES ('insistir_sin_respuesta', '0') ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor").run();
   // Los tests simulan una instalación que ya le responde a números sin alta (una nueva arranca en 0).
   db.prepare('UPDATE cuentas SET responder_sin_alta = 1 WHERE id = 1').run();
   const auth = crearAuth({ db, config, log: silencio });

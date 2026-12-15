@@ -61,7 +61,7 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
       if (puede('publicar')) gateway.push('publicar');
       if (conProyecto && puede('editar_codigo')) gateway.push('subir_rama', 'abrir_pr');
     } else {
-      gateway = ['responder', 'reaccionar', 'enviar_ubicacion', 'enviar_contacto', 'enviar_encuesta', 'editar_mensaje', 'borrar_mensaje', 'guardar_memoria', 'ampliar_contexto', 'buscar_mensajes'];
+      gateway = ['responder', 'no_responder', 'reaccionar', 'enviar_ubicacion', 'enviar_contacto', 'enviar_encuesta', 'editar_mensaje', 'borrar_mensaje', 'guardar_memoria', 'ampliar_contexto', 'buscar_mensajes'];
       if (puede('guardar_memoria')) gateway.push('guardar_leccion');
       if (claude.length) gateway.push('enviar_archivo');
       if (claude.length && ajustes.bool('enviar_audio', false)) gateway.push('enviar_audio');
