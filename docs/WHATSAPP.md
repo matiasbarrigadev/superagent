@@ -12,6 +12,7 @@ lo que permite su rol y la política de cada número.
 | Reaccionar con un emoji (o quitar la reacción) | `reaccionar` | Todos, también los terceros |
 | Mencionar en grupos (`@` + número) | `responder` | Todos |
 | Foto común, video, sticker o documento | `enviar_archivo` (`como`) | Con permiso de archivos |
+| Archivo de esta charla para otra persona registrada, con ficha y confirmación | `enviar_archivo_a` | Propietario |
 | Nota de voz | `enviar_audio` | Si está prendido en Agente |
 | Ubicación (pin en el mapa) | `enviar_ubicacion` | Equipo y Propietario |
 | Tarjeta de contacto (vCard) | `enviar_contacto` | Equipo y Propietario |
@@ -107,6 +108,20 @@ cuida solo, para todas las instalaciones:
   charla para pedir que la persona escriba primero (con el link `wa.me`).
 - **Agenda**: a quien da de alta el Propietario se lo agenda en el teléfono del número principal, como haría una
   persona (`agendar_contactos`, prendido por defecto).
+
+## Mandar un archivo a otra persona
+
+Cada chat está aislado: lo que el agente prepara en uno no se ve desde otro. `enviar_archivo_a` manda una copia de un
+archivo de la charla a otra persona sin cambiar eso:
+
+- Lo pide un Propietario (verificado) en un mensaje, nunca una rutina, un trabajo ni un aviso.
+- Va a una persona registrada y activa, elegida por nombre. No acepta números escritos ni grupos.
+- El sistema manda una ficha: archivo, fecha, tamaño, destinatario y los datos personales que declara el agente
+  (o "sin revisar"). Sale recién con el sí de quien lo pidió, en esa charla y después de la ficha. Vence a las 24 horas.
+- Al confirmar se vuelven a mirar el rol, el destino y la copia: si algo cambió, no sale y hay que pedirlo de nuevo.
+- Queda en la auditoría quién, qué (nombre, tamaño y huella SHA-256), a quién, cuándo y si se entregó. Sin el contenido.
+- Detectar datos personales depende del agente. Los chats privados de los Propietarios comparten carpeta: mirá el nombre
+  y la fecha del archivo en la ficha. Lo que ya se envió no se puede recuperar con seguridad.
 
 ## La bandeja del panel
 

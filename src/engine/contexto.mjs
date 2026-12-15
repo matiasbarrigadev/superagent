@@ -74,6 +74,7 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
       if (puede('publicar')) gateway.push('publicar');
       if (variante === 'onboarding') gateway.push('terminar_onboarding');
       if (esPropietario && variante !== 'tercero') gateway.push('pedir_variable', 'chats', 'whatsapp', 'apps', 'panel', 'numeros', 'vincular_numero', 'configurar_sesion', 'configurar_motores', 'disco', 'rutinas', 'esperar_autorizacion', 'pantalla', 'importar_paquete', 'exportar_paquete', 'invitar_panel', 'mensajes_sin_atender', 'decidir', 'aprobaciones', 'anotar_decision');
+      if (esPropietario && tipo === 'orquestador' && claude.length) gateway.push('enviar_archivo_a');
       if (decidir('ver_consumo').decision === 'permitir') gateway.push('consumo');
       gateway.push('reiniciar_contexto');
       if (puede('agregar_conector') || puede('conectar_mis_cuentas')) gateway.push('agregar_conector');
@@ -245,7 +246,8 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
     if (esPropietario && tipo !== 'trabajo' && tipo !== 'sesion') {
       const consultas = avisos.consultasAbiertas();
       if (consultas.length) ctx.push(`Consultas abiertas para el Propietario:\n${consultas.map((c) => `- (${c.chat_origen}) ${c.texto}`).join('\n')}`);
-      const aps = db.prepare("SELECT id, detalle FROM aprobaciones WHERE estado = 'pendiente' ORDER BY creada DESC LIMIT 10").all();
+      // Mandarle un archivo a otra persona lo confirma solo quien lo pidió: los demás Propietarios no lo ven.
+      const aps = db.prepare("SELECT id, detalle FROM aprobaciones WHERE estado = 'pendiente' AND (COALESCE(accion, '') != 'enviar_archivo' OR (pedida_por = ? AND chat_origen = ?)) ORDER BY creada DESC LIMIT 10").all(personaId ?? -1, chatId ?? '');
       if (aps.length) ctx.push(`Aprobaciones pendientes:\n${aps.map((a) => `- ${a.id}: ${a.detalle}`).join('\n')}`);
       const props = db.prepare("SELECT id, tipo, datos FROM propuestas WHERE estado = 'pendiente' ORDER BY id DESC LIMIT 10").all();
       if (props.length) ctx.push(`Propuestas sin confirmar:\n${props.map((p) => `- P-${p.id} (${p.tipo}): ${json(p.datos, {}).nombre ?? ''}`).join('\n')}`);

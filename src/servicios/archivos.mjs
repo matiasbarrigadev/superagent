@@ -29,5 +29,11 @@ export function crearArchivos({ db, config, reloj = () => Date.now() }) {
 
   const obtener = (id) => db.prepare('SELECT * FROM archivos WHERE id = ?').get(Number(String(id).replace(/^F-/i, '')));
 
-  return { guardar, obtener, leer: (a) => fs.readFileSync(a.ruta) };
+  /** Borra la copia; la fila queda (nombre y tamaño) para el registro. */
+  function borrar(id) {
+    const a = obtener(id);
+    if (a?.ruta) fs.rmSync(a.ruta, { force: true });
+  }
+
+  return { guardar, obtener, borrar, leer: (a) => fs.readFileSync(a.ruta) };
 }

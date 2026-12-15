@@ -71,7 +71,7 @@ export const rutaPanelPermitida = (ruta, metodo = 'GET') => !PANEL_FUERA.some((r
   // Los motores y el disco se cambian con sus herramientas (ficha y confirmación en otro mensaje).
   && !(metodo !== 'GET' && /^\/api\/(motores|disco)(\/|$)/.test(ruta));
 
-export function crearHerramientas({ db, politica = null, rutaAprobaciones = null, despertarSegunRuta = null, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
+export function crearHerramientas({ db, politica = null, rutaAprobaciones = null, despertarSegunRuta = null, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, envios = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
   const vista = crearVistaAdjuntos({ db });
   /**
    * El adjunto de un mensaje que le aparece a una corrida en curso (entró mientras procesaba, o lo trajo del
@@ -138,11 +138,17 @@ export function crearHerramientas({ db, politica = null, rutaAprobaciones = null
   };
   /** Un archivo para mandar: un F-n de este chat, o una ruta dentro de la carpeta de salida de la corrida. */
   function archivoPara(ctx, referencia) {
+    const a = archivoDeLaCharla(ctx, referencia);
+    return a.id ?? archivos.guardar({ chatId: ctx.chatId, nombre: a.nombre, datos: a.datos, origen: `corrida:${ctx.corridaId}` });
+  }
+
+  /** Un archivo que esta corrida puede mandar: un F-n de este chat ({ id, nombre, ruta, fecha }) o uno de su carpeta ({ nombre, datos, fecha }). */
+  function archivoDeLaCharla(ctx, referencia) {
     const ref = String(referencia ?? '').trim();
     if (/^F-\d+$/i.test(ref)) {
       const a = archivos.obtener(ref);
       if (!a || (a.chat_id && a.chat_id !== ctx.chatId)) throw new ErrorHerramienta(`No hay un archivo ${ref} en esta conversación.`);
-      return a.id;
+      return { id: a.id, nombre: a.nombre, ruta: a.ruta, fecha: a.creado };
     }
     if (!ctx.rutas?.salida) throw new ErrorHerramienta('Esta corrida no tiene carpeta de salida.');
     // Solo archivos que estén directamente en la carpeta de salida o en la de trabajo de esta corrida
@@ -153,7 +159,7 @@ export function crearHerramientas({ db, politica = null, rutaAprobaciones = null
     }
     let datos;
     try { datos = aislamiento.leerComo(ctx.usuario, ruta); } catch (e) { throw new ErrorHerramienta(e.message); }
-    return archivos.guardar({ chatId: ctx.chatId, nombre: path.basename(ruta), datos, origen: `corrida:${ctx.corridaId}` });
+    return { nombre: path.basename(ruta), datos, fecha: fs.lstatSync(ruta).mtimeMs };
   }
 
   /** Puede escribir en esta charla (lo mismo que exige responder). */
@@ -256,6 +262,35 @@ export function crearHerramientas({ db, politica = null, rutaAprobaciones = null
         const [sid] = salida.encolar({ chatId: ctx.chatId, tipo, archivo: { archivoId: id, epigrafe: epigrafe && tipo !== 'sticker' ? texto(epigrafe, 1000) : null }, corridaId: ctx.corridaId, origen: 'enviar_archivo' });
         despertarSalida();
         return `Archivo F-${id} enviado como ${{ imagen: 'foto', video: 'video', archivo: 'documento', sticker: 'sticker' }[tipo]} (S-${sid}).`;
+      },
+    },
+
+    enviar_archivo_a: {
+      descripcion: 'Solo el Propietario: le manda a OTRA persona registrada un archivo de esta charla (para esta misma charla usá enviar_archivo). No sale en el momento: el sistema le manda acá una ficha con el archivo, el destinatario y los datos personales, y sale recién cuando quien lo pidió dice que sí en un mensaje nuevo (ahí usás decidir con el A-n). Solo a personas dadas de alta, por nombre: ni grupos ni números.',
+      esquema: {
+        type: 'object',
+        properties: {
+          archivo: { type: 'string', description: 'Nombre del archivo en tu carpeta de salida, ruta completa en la de trabajo, o F-n.' },
+          persona: { type: 'string', description: 'Nombre de la persona, como está registrada. Nunca un número.' },
+          persona_id: { type: 'integer', description: 'Solo si había más de una con ese nombre: el id que te devolvió esta herramienta.' },
+          datos_personales: { type: 'string', description: 'Qué datos personales tiene, en pocas palabras y con cantidades si las sabés ("120 correos de clientes"), "no tiene" si lo revisaste, o "sin revisar".' },
+          epigrafe: { type: 'string', description: 'Opcional: texto que acompaña al archivo.' },
+        },
+        required: ['archivo', 'datos_personales'],
+      },
+      ejecutar(ctx, { archivo, persona = null, persona_id = null, datos_personales, epigrafe = null }) {
+        if (!envios || ctx.decidir('aprobar').decision !== 'permitir') throw new ErrorHerramienta('Solo un Propietario manda archivos a otra persona.');
+        exigir(ctx, 'responder');
+        let r;
+        try {
+          r = envios.pedir(ctx, {
+            persona, personaId: persona_id, datosPersonales: datos_personales, epigrafe: epigrafe ? texto(epigrafe, 1000) : null,
+            archivo: () => { const a = archivoDeLaCharla(ctx, archivo); return { ...a, datos: a.datos ?? fs.readFileSync(a.ruta) }; },
+          });
+        } catch (e) { throw new ErrorHerramienta(e.message); }
+        ctx.respondio = true;
+        despertarSalida();
+        return `${r.id}: todavía no salió. Ya le mandé la ficha a esta charla: no la repitas. Si tiene datos que ${r.persona.nombre} (rol ${r.persona.rol}) quizá no debería ver, decilo en una línea y ofrecé una versión sin ellos. Cuando te diga que sí en un mensaje nuevo, usá decidir con ${r.id}; si dice que no, también.`;
       },
     },
 
@@ -1099,7 +1134,7 @@ Contáselo en simple${r.modo === 'grupo' ? ' (incluido que lo que se pide queda 
               if (ap.accion !== 'rutina' || ap.estado !== 'pendiente') throw new ErrorHerramienta('"como_propietario" es solo para rutinas pendientes.');
               db.prepare('UPDATE rutinas SET ejecuta_como = ? WHERE id = ?').run(ctx.personaId, ap.datos.rutinaId);
             }
-            const a = si ? await aprobaciones.aprobar(x, { personaId: ctx.personaId, donde: 'charla', chatId: ctx.chatId }) : await aprobaciones.rechazar(x, { personaId: ctx.personaId, donde: 'charla', chatId: ctx.chatId, comentario: comentario ? texto(comentario, 500) : null });
+            const a = si ? await aprobaciones.aprobar(x, { personaId: ctx.personaId, donde: 'charla', chatId: ctx.chatId, corridaId: ctx.corridaId }) : await aprobaciones.rechazar(x, { personaId: ctx.personaId, donde: 'charla', chatId: ctx.chatId, comentario: comentario ? texto(comentario, 500) : null });
             return `${a.id} ${a.estado}.${a.resultado ? ` ${typeof a.resultado === 'string' ? a.resultado : JSON.stringify(a.resultado)}` : ''} Quien lo pidió recibe el aviso.`;
           }
           if (/^P-\d+$/.test(x)) {

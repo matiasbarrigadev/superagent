@@ -15,7 +15,9 @@ const VIGENCIA_ENLACE = 30 * 60_000;
 // `alPedir`: si está, el pedido se lo cuenta el agente donde lo definió el Propietario (ruta de aprobaciones), con sus
 // palabras (como lo haría un colaborador); devuelve en cuántos chats lo despertó. Sin él (o si no despertó a nadie), va
 // el aviso de texto. `destinatarios`: a qué Propietarios les llegan los links firmados (por defecto, a todos).
-export function crearAprobaciones({ db, bitacora = null, avisos, salida = null, config = {}, ejecutores = {}, alDecidir = () => {}, alPedir = null, destinatarios = null, reloj = () => Date.now(), log = console }) {
+export function crearAprobaciones({ db, bitacora = null, avisos, salida = null, config = {}, ejecutores = {}, alDecidir = () => {}, alPedir = null, destinatarios = null, reglas = {}, reloj = () => Date.now(), log = console }) {
+  // `reglas` por acción: { antesDeAprobar(a, quien) (tira si no se puede), alRechazar(a), reservada }.
+  const decidiendo = new Set(); // dos "sí" a la vez ejecutan una sola vez
   function siguienteId() {
     const r = db.prepare("SELECT MAX(CAST(substr(id, 3) AS INTEGER)) AS n FROM aprobaciones WHERE id LIKE 'A-%'").get();
     return `A-${(r.n ?? 0) + 1}`;
@@ -59,9 +61,18 @@ export function crearAprobaciones({ db, bitacora = null, avisos, salida = null, 
     return { ...a, datos: json(a.datos, {}) };
   }
 
-  async function decidir(id, { personaId, aprobar, comentario = null, donde = 'panel', chatId = null }) {
+  async function decidir(id, o) {
+    const clave = String(id).toUpperCase();
+    if (decidiendo.has(clave)) throw new ErrorAprobacion(`${clave} ya se está decidiendo.`, 409);
+    decidiendo.add(clave);
+    try { return await resolver(clave, o); } finally { decidiendo.delete(clave); }
+  }
+
+  async function resolver(id, { personaId, aprobar, comentario = null, donde = 'panel', chatId = null, corridaId = null }) {
     const a = obtener(id);
     if (a.estado !== 'pendiente') throw new ErrorAprobacion(`${a.id} ya está ${a.estado}.`, 409);
+    const regla = reglas[a.accion] ?? null;
+    if (aprobar) regla?.antesDeAprobar?.(a, { personaId, donde, chatId, corridaId });
     let resultado = null;
     if (aprobar) {
       const ej = ejecutores[a.accion];
@@ -77,6 +88,8 @@ export function crearAprobaciones({ db, bitacora = null, avisos, salida = null, 
     auditar(db, aprobar ? 'aprobacion.aprobar' : 'aprobacion.rechazar', { actor: String(personaId ?? ''), detalle: { id: a.id } });
     const final = { ...a, estado: aprobar ? 'aprobada' : 'rechazada', comentario, resultado, decidida_por: personaId ?? null, decidida_en: chatId };
     bitacora?.anotar({ personaId, pedidaPor: a.pedida_por, chatId: a.chat_origen, donde, resultado: aprobar ? 'aprobado' : 'rechazado', que: `${a.detalle}${comentario ? ` — ${comentario}` : ''}`, ref: a.id });
+    if (!aprobar) regla?.alRechazar?.(a);
+    if (regla?.reservada) return final;
     try { alDecidir(final); } catch (e) { log.warn('[aprobaciones] alDecidir', e.message); }
     return final;
   }
