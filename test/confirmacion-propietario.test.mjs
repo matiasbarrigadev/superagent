@@ -110,6 +110,11 @@ const LLEGAN = {
   'foto de un grupo': ['PUT', `/api/{session}/groups/${G}/picture`, { file: { url: 'https://ejemplo.test/x.png' } }],
   'sumar gente a un grupo': ['POST', `/api/{session}/groups/${G}/participants/add`, { participants: [{ id: C }] }],
   'etiqueta propia en un grupo': ['PUT', `/api/{session}/groups/${G}/participants/v2/tags/my`, { tag: X }],
+  'ajuste de grupo info-admin-only': ['PUT', `/api/{session}/groups/${G}/settings/security/info-admin-only`, { adminsOnly: true }],
+  'ajuste de grupo messages-admin-only': ['PUT', `/api/{session}/groups/${G}/settings/security/messages-admin-only`, { adminsOnly: true }],
+  'ajuste de grupo member-add-mode': ['PUT', `/api/{session}/groups/${G}/settings/security/member-add-mode`, { mode: 'x' }],
+  'ajuste de grupo member-share-history-mode': ['PUT', `/api/{session}/groups/${G}/settings/security/member-share-history-mode`, { mode: 'x' }],
+  'ajuste de grupo membership-approval': ['PUT', `/api/{session}/groups/${G}/settings/security/membership-approval`, { enabled: true }],
   'unirse a un grupo': ['POST', '/api/{session}/groups/join', { code: 'x' }],
   'nombre del perfil': ['PUT', '/api/{session}/profile/name', { name: X }],
   'info del perfil': ['PUT', '/api/{session}/profile/status', { status: X }],
@@ -144,7 +149,7 @@ test('WhatsApp: lo que no le llega a nadie sigue directo; claves, integraciones 
   const llamadas = [];
   const wa = ([metodo, ruta]) => ({ herramienta: 'whatsapp', args: { metodo, ruta, cuerpo: {}, confirmado: true } });
   const libres = [['POST', `/api/{session}/chats/${C}/messages/read`], ['POST', `/api/{session}/chats/${C}/archive`], ['POST', '/api/{session}/labels'], ['PUT', `/api/{session}/labels/chats/${C}`], ['POST', `/api/{session}/channels/${N}/follow`], ['POST', '/api/{session}/channels/search/by-text'],
-    ['PUT', `/api/{session}/groups/${G}/settings/security/info-admin-only`], ['POST', '/api/{session}/calls/reject'], ['POST', '/api/{session}/presence'], ['GET', '/api/server/version']];
+    ['POST', '/api/{session}/groups/refresh'], ['POST', '/api/{session}/calls/reject'], ['POST', '/api/{session}/presence'], ['GET', '/api/server/version']];
   const nunca = [['GET', '/api/keys'], ['POST', '/api/keys'], ['POST', '/api/keys/control'], ['GET', '/api/apps'], ['POST', '/api/apps'], ['POST', '/api/server/stop'], ['GET', '/api/server/environment'], ['GET', '/api/server/debug/heapsnapshot']];
   const t = mundo({ 'zz libres': libres.map(wa), 'zz vedadas': nunca.map(wa), 'zz largo': [{ herramienta: 'whatsapp', args: { metodo: 'POST', ruta: '/api/{session}/events', cuerpo: { chatId: C, event: { name: 'x'.repeat(6000) } } } }] },
     { waha: { api: async (m, r) => { llamadas.push([m, r]); return { status: 200, datos: {} }; } } });

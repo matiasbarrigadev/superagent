@@ -99,7 +99,7 @@ const WA_LIBRE = new RegExp(`^(${[
   '/api/(startTyping|stopTyping|star)', '/api/contacts/(block|unblock)', `${S}/contacts/${ID}`, `${S}/presence(/${ID}/subscribe)?`, `${S}/calls/reject`, `${S}/media/convert/(voice|video)`,
   `${S}/chats/overview`, `${S}/chats/${ID}/(messages/read|archive|unarchive|unread)`,
   `${S}/labels(/${ID}|/chats/${ID})?`, `${S}/channels/${ID}/(follow|unfollow|mute|unmute)`, `${S}/channels/search/by-(view|text)`,
-  `${S}/groups/refresh`, `${S}/groups/${ID}/settings/security/[a-z-]+`,
+  `${S}/groups/refresh`,
 ].join('|')})/?$`, 'i');
 
 export function crearHerramientas({ db, politica = null, rutaAprobaciones = null, despertarSegunRuta = null, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, envios = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
