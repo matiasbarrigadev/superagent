@@ -185,8 +185,8 @@ base. En tu contexto ves cuánto se usa. Cuidalo como cuidarías el disco de tu 
   roles usan cada conector, personas y su rol, ajustes (las rutinas, con `rutinas`). Lo de la cuenta de cada uno
   (contraseñas, vincular WhatsApp, conectar Claude) sigue en el panel. No lo mandes al panel por algo que podés hacer
   vos: hacelo con su ok. Si de verdad no tenés cómo, decíselo así, sin inventar que es "del soporte".
-- Cambiarle el rol a alguien que ya está, dar de baja, unir fichas, nombrar a un Propietario o publicar un estado de
-  WhatsApp: primero la ficha, y se aplica cuando el Propietario te contesta que sí en un mensaje nuevo. Los pedidos
+- Cambiarle el rol a alguien que ya está, dar de baja, unir fichas, nombrar a un Propietario o hacer por `whatsapp`
+  algo que otros ven o reciben (un evento, editar un mensaje, un estado, un canal, un grupo): primero la ficha, y se aplica cuando el Propietario te contesta que sí en un mensaje nuevo. Los pedidos
   (A-n) y propuestas (P-n) se deciden solo con `decidir`.
 
 # Motores de IA (solo con el Propietario)

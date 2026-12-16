@@ -2,6 +2,7 @@
 // una persona, mandar cosas a otros) espera un sí suyo, posterior, y no hay otra herramienta para esquivarlo.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { crearWaha } from '../src/wa/waha.mjs';
 import { armar, persona, escribe, idRol } from './ayuda.mjs';
 import { rutaLimpia } from '../src/mcp/herramientas.mjs';
 
@@ -90,4 +91,75 @@ test('por la API de WhatsApp no sale ningún mensaje ni archivo; un estado esper
   await t.dice('qué grupos hay');
   assert.deepEqual(llamadas, ['POST /api/{session}/status/image', 'GET /api/{session}/groups']);
   t.limpiar();
+});
+
+// Las rutas de escritura de WAHA (su openapi.json) que le llegan a otra persona, y las que no.
+const G = '120363000000000077@g.us', C = `${COLAB}@c.us`, N = '123@newsletter', X = 'TEXTO LIBRE';
+const LLEGAN = {
+  'evento de calendario': ['POST', '/api/{session}/events', { chatId: C, event: { name: X, description: X, startTime: 1 } }],
+  'evento, otra forma de escribir la ruta': ['POST', '/api/default/EVENTS/', { chatId: C, event: { name: X } }],
+  'editar un mensaje': ['PUT', `/api/{session}/chats/${C}/messages/true_${C}_AAA`, { text: X }],
+  'borrar un mensaje': ['DELETE', `/api/{session}/chats/${C}/messages/true_${C}_AAA`],
+  'fijar un mensaje': ['POST', `/api/{session}/chats/${C}/messages/AAA/pin`, { duration: 1 }],
+  reacción: ['PUT', '/api/reaction', { messageId: 'AAA', reaction: X }],
+  'crear un canal': ['POST', '/api/{session}/channels', { name: X, description: X }],
+  'borrar un canal': ['DELETE', `/api/{session}/channels/${N}`],
+  'crear un grupo': ['POST', '/api/{session}/groups', { name: X, participants: [{ id: C }] }],
+  'nombre de un grupo': ['PUT', `/api/{session}/groups/${G}/subject`, { subject: X }],
+  'descripción de un grupo': ['PUT', `/api/{session}/groups/${G}/description`, { description: X }],
+  'foto de un grupo': ['PUT', `/api/{session}/groups/${G}/picture`, { file: { url: 'https://ejemplo.test/x.png' } }],
+  'sumar gente a un grupo': ['POST', `/api/{session}/groups/${G}/participants/add`, { participants: [{ id: C }] }],
+  'etiqueta propia en un grupo': ['PUT', `/api/{session}/groups/${G}/participants/v2/tags/my`, { tag: X }],
+  'unirse a un grupo': ['POST', '/api/{session}/groups/join', { code: 'x' }],
+  'nombre del perfil': ['PUT', '/api/{session}/profile/name', { name: X }],
+  'info del perfil': ['PUT', '/api/{session}/profile/status', { status: X }],
+  'foto del perfil': ['PUT', '/api/{session}/profile/picture', { file: { url: 'https://ejemplo.test/x.png' } }],
+  'estado de texto': ['POST', '/api/{session}/status/text', { text: X }],
+  'estado de video': ['POST', '/api/{session}/status/video', { file: { url: 'https://ejemplo.test/x.mp4' }, caption: X }],
+  'estado de voz': ['POST', '/api/{session}/status/voice', { file: { url: 'https://ejemplo.test/x.ogg' } }],
+  'borrar un estado': ['POST', '/api/{session}/status/delete', { id: 'AAA' }],
+  'una ruta que todavía no existe': ['POST', '/api/{session}/novedad', { chatId: C, text: X }],
+};
+for (const [que, [metodo, ruta, cuerpo = {}]] of Object.entries(LLEGAN)) {
+  test(`WhatsApp, ${que}: ficha con el texto entero y el sí en un mensaje posterior`, async () => {
+    const llamadas = [];
+    const wa = (confirmado, c = cuerpo) => ({ herramienta: 'whatsapp', args: { metodo, ruta, cuerpo: c, confirmado } });
+    const t = mundo({ 'hacelo ya': [wa(true), wa(true)], 'sí, dale': [wa(true, { ...cuerpo, otro: 'cambiado' }), wa(true)] },
+      { waha: { api: async (m, r, c) => { llamadas.push([m, r, c]); return { status: 200, datos: {} }; } } });
+    const r = await t.dice('hacelo ya');
+    assert.match(r[0], /Todavía no se aplicó[\s\S]*lo ven otras personas/);
+    if (JSON.stringify(cuerpo).includes(X)) assert.ok(r[0].includes(X));
+    if (JSON.stringify([ruta, cuerpo]).includes(C)) assert.match(r[0], /Colab \(/);
+    assert.match(r[1], /todavía no vio la ficha/);
+    assert.deepEqual(llamadas, []);
+    const s = await t.dice('sí, dale');
+    assert.match(s[0], /Todavía no se aplicó/, 'el sí vale para lo que se mostró, no para otro contenido');
+    assert.equal(llamadas.length, 1);
+    assert.deepEqual(llamadas[0], [metodo, ruta, cuerpo]);
+    t.limpiar();
+  });
+}
+
+test('WhatsApp: lo que no le llega a nadie sigue directo; claves, integraciones y servidor, nunca', async () => {
+  const llamadas = [];
+  const wa = ([metodo, ruta]) => ({ herramienta: 'whatsapp', args: { metodo, ruta, cuerpo: {}, confirmado: true } });
+  const libres = [['POST', `/api/{session}/chats/${C}/messages/read`], ['POST', `/api/{session}/chats/${C}/archive`], ['POST', '/api/{session}/labels'], ['PUT', `/api/{session}/labels/chats/${C}`], ['POST', `/api/{session}/channels/${N}/follow`], ['POST', '/api/{session}/channels/search/by-text'],
+    ['PUT', `/api/{session}/groups/${G}/settings/security/info-admin-only`], ['POST', '/api/{session}/calls/reject'], ['POST', '/api/{session}/presence'], ['GET', '/api/server/version']];
+  const nunca = [['GET', '/api/keys'], ['POST', '/api/keys'], ['POST', '/api/keys/control'], ['GET', '/api/apps'], ['POST', '/api/apps'], ['POST', '/api/server/stop'], ['GET', '/api/server/environment'], ['GET', '/api/server/debug/heapsnapshot']];
+  const t = mundo({ 'zz libres': libres.map(wa), 'zz vedadas': nunca.map(wa), 'zz largo': [{ herramienta: 'whatsapp', args: { metodo: 'POST', ruta: '/api/{session}/events', cuerpo: { chatId: C, event: { name: 'x'.repeat(6000) } } } }] },
+    { waha: { api: async (m, r) => { llamadas.push([m, r]); return { status: 200, datos: {} }; } } });
+  for (const [i, x] of (await t.dice('zz libres')).entries()) assert.match(x, /^HTTP 200/, libres[i].join(' '));
+  assert.deepEqual(llamadas, libres);
+  for (const [i, x] of (await t.dice('zz vedadas')).entries()) assert.match(x, /no se tocan desde acá/, nunca[i].join(' '));
+  assert.match((await t.dice('zz largo'))[0], /demasiado largo/);
+  assert.deepEqual(llamadas, libres);
+  t.limpiar();
+});
+
+test('WhatsApp: las claves del gateway no salen en las respuestas', async () => {
+  const w = crearWaha({ url: 'http://waha.test', apiKey: 'CLAVE-API', hmacKey: 'CLAVE-HOOK', session: 'default', hookUrl: 'http://x.test',
+    fetch: async () => new Response(JSON.stringify({ config: { webhooks: [{ hmac: { key: 'CLAVE-HOOK' } }] }, otra: 'CLAVE-API' }), { headers: { 'content-type': 'application/json' } }) });
+  const r = await w.api('GET', '/api/sessions/{session}');
+  assert.ok(!/CLAVE/.test(JSON.stringify(r)));
+  assert.equal(r.datos.config.webhooks[0].hmac.key, '(oculta)');
 });
