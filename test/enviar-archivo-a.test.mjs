@@ -118,7 +118,7 @@ test('un sí de la misma corrida, de otro Propietario, del panel o anterior a la
   const socio = persona(t.db, { nombre: 'Socio', telefono: SOCIO, rol: 'Propietario', verificada: 1 });
   await t.dice('pedido: mandalo');
   assert.match(t.respuestas()[1], /misma corrida/);
-  assert.match(t.respuestas()[2], /HTTP 403/);
+  assert.match(t.respuestas()[2], /se deciden con decidir/);
   await t.dice('sí, mandalo', SOCIO);
   assert.match(t.respuestas()[0], /solo quien lo pidió/);
   assert.ok(!t.corridas.at(-1).spec.prompt.includes('lista.csv'), 'al otro Propietario ni se le muestra');

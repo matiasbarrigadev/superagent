@@ -174,7 +174,7 @@ test('grupos sin mensajes: el Propietario los ve y los activa; la API de WAHA es
 test('con el Propietario no hay A-n ni P-n: se hace en el momento y queda en la bitácora', async () => {
   const t = armar({ guion: (spec) => (spec.prompt.includes('presentate en el grupo') ? [
     { herramienta: 'iniciar_conversacion', args: { destino: G, texto: '¡Hola a todos!' } },
-    { herramienta: 'proponer_persona', args: { nombre: 'Socia', telefono: '5491177777777', rol: 'Propietario' } },
+    { herramienta: 'proponer_persona', args: { nombre: 'Socia', telefono: '5491177777777', rol: 'Colaborador' } },
     { herramienta: 'anotar_decision', args: { que: 'El grupo del equipo lo atiende el agente' } },
   ] : []) });
   persona(t.db, { nombre: 'Dueña', telefono: '5491111111111', rol: 'Propietario', verificada: 1 });
