@@ -42,6 +42,8 @@ import { proxima } from './rutinas/cron.mjs';
 import { crearAislamiento } from './claude/aislamiento.mjs';
 import { crearArchivos } from './servicios/archivos.mjs';
 import { crearEnvios, ACCION_ENVIO } from './servicios/envios.mjs';
+import { crearConfirmacion } from './servicios/confirmacion.mjs';
+import { crearInformes, ACCION_INFORME, ACCION_PERMISO } from './servicios/informes.mjs';
 import { crearProcesadorMedios } from './medios/procesador.mjs';
 import { crearConectores } from './conectores/servicio.mjs';
 import { crearGithub } from './codigo/github.mjs';
@@ -155,7 +157,7 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
       avisos.alPropietario(`El conector ${c.app} perdió la autorización.`, { tipo: 'aviso', whatsapp: false });
       despertarPropietarios({ origen: `conector:${c.id}`, texto: `[conector ${c.app} sin autorización] El conector ${c.app} (id ${c.id}) dejó de aceptar la autorización: sus herramientas no andan hasta reconectarlo. Avisale al Propietario y ofrecele el link (panel POST /api/conectores/${c.id}/autorizar).` });
     }, alAutorizar: (e) => avisarAgente(e), ...(fetchConectores ? { fetch: fetchConectores } : {}), reloj, log });
-  const ref = { motor: null, sesiones: null, envios: null };
+  const ref = { motor: null, sesiones: null, envios: null, informes: null };
   const sesiones = crearSesiones({ db, reloj });
   ref.sesiones = sesiones;
 
@@ -170,13 +172,17 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
 
   const aprobaciones = crearAprobaciones({ bitacora,
     db, avisos, salida, config, reloj, log,
-    reglas: { [ACCION_ENVIO]: {
+    reglas: {
+      ...Object.fromEntries([ACCION_INFORME, ACCION_PERMISO].map((x) => [x, { reservada: true, antesDeAprobar: (a, o) => ref.informes.reglas.antesDeAprobar(a, o) }])),
+      [ACCION_ENVIO]: {
       reservada: true,
       antesDeAprobar: (a, o) => ref.envios.reglas.antesDeAprobar(a, o),
       alRechazar: (a) => ref.envios.reglas.alRechazar(a),
     } },
     ejecutores: {
       [ACCION_ENVIO]: (d, a) => ref.envios.ejecutar(d, a),
+      [ACCION_INFORME]: (d, a) => ref.informes.ejecutores[ACCION_INFORME](d, a),
+      [ACCION_PERMISO]: (d, a) => ref.informes.ejecutores[ACCION_PERMISO](d, a),
       conector: async ({ conexionId, herramienta, args }) => {
         const r = await conectores.llamar(conexionId, herramienta, args);
         return `${r.esError ? 'El conector devolvió un error' : 'Resultado'}: ${r.texto.slice(0, 2000)}`;
@@ -243,7 +249,15 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
   });
 
   // Archivos de una charla para otra persona registrada: con ficha y confirmación de quien lo pidió.
-  const envios = ref.envios = crearEnvios({ db, archivos, salida, aprobaciones, politica, ajustes, bitacora, despertar: (e) => ref.motor?.despertar(e), reloj });
+  const confirmacion = crearConfirmacion({ db, politica, reloj });
+  const envios = ref.envios = crearEnvios({ db, archivos, salida, aprobaciones, confirmacion, ajustes, bitacora, despertar: (e) => ref.motor?.despertar(e), reloj });
+
+  // Informes que una persona puede pedir sola, porque un Propietario se lo habilitó a ella.
+  const informes = ref.informes = crearInformes({
+    db, conectores, archivos, salida, aprobaciones, confirmacion, destino: envios.destino, ajustes, bitacora, reloj,
+    despertar: (e) => ref.motor?.despertar(e),
+    avisarA: (personaId, e) => { const chatId = chatDePersona(personaId); if (chatId) ref.motor?.despertar({ ...e, chatId, personaId }); },
+  });
 
   const propuestas = crearPropuestas({ bitacora,
     db, roles,
@@ -310,9 +324,9 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
       esperas: esperas.listar(),
     };
   }
-  const herramientas = crearHerramientas({ db, politica, rutaAprobaciones, despertarSegunRuta, esperas, pantallas, estadoEntorno, disco, rutinas, motores, cuentaCodex, numeros, paquetes, despertarPropietarios, panel: (o) => (ref.panel ? ref.panel(o) : Promise.reject(new Error('El panel no está disponible.'))), waha, apps, publicUrl: config.publicUrl, bitacora, consumo, envios, salida, ajustes, memoria, entorno, avisos, aprobaciones, propuestas, archivos, aislamiento: ais, conectores, repos, github, publicador, sesiones, chatDePersona, despertarSalida: () => salida.procesar().catch(() => {}), reloj });
+  const herramientas = crearHerramientas({ db, politica, rutaAprobaciones, despertarSegunRuta, esperas, pantallas, estadoEntorno, disco, rutinas, motores, cuentaCodex, numeros, paquetes, despertarPropietarios, panel: (o) => (ref.panel ? ref.panel(o) : Promise.reject(new Error('El panel no está disponible.'))), waha, apps, publicUrl: config.publicUrl, bitacora, consumo, envios, informes, salida, ajustes, memoria, entorno, avisos, aprobaciones, propuestas, archivos, aislamiento: ais, conectores, repos, github, publicador, sesiones, chatDePersona, despertarSalida: () => salida.procesar().catch(() => {}), reloj });
   const mcp = crearServidorMcp({ herramientas, version, log });
-  const armador = crearArmador({ db, config, politica, ajustes, memoria, entorno, consumo, disco, rutinas, avisos, aislamiento: ais, conectores, roles, numeros });
+  const armador = crearArmador({ db, config, politica, ajustes, memoria, entorno, consumo, disco, rutinas, avisos, aislamiento: ais, conectores, roles, numeros, informes });
   const ej = ejecutar ?? crearEjecutorComun({ adaptadores, aislamiento: ais, log });
   const motor = crearMotor({ db, config, actividad,
     // Una rutina que falla por algo técnico: el agente se lo cuenta a los Propietarios.
@@ -322,6 +336,7 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
   motor.alCadaTick((ahora) => programador.tick(ahora));
   motor.alCadaTick((ahora) => esperas.revisar(ahora));
   motor.alCadaTick(() => envios.revisar());
+  motor.alCadaTick(() => informes.revisar());
   motor.alCadaTick((ahora) => { pantallas.revisar(ahora).catch(() => {}); });
   const entradas = crearEntradas({ db, motor, chatDePersona });
   const verificacion = crearVerificacion({ db, waha, reloj,
@@ -420,7 +435,7 @@ export function crearNucleo({ tmuxPantallas = undefined, dormirPantallas = undef
     // La API del panel (la arma app.mjs): el agente la usa en nombre del Propietario, con la herramienta panel.
     usarPanel: (fn) => { ref.panel = fn; },
     paquetes, numeros, alVincularNumero,
-    apps, waha, envios,
+    apps, waha, envios, informes,
     ajustes, politica, roles, memoria, entorno, bitacora, consumo, salida, avisos, aprobaciones, rutaAprobaciones, propuestas, herramientas, mcp, armador, motor, motores, cuentaCodex, disco, rutinas, esperas, actividad, pantallas,
     alConectar, iniciarConfiguracion, logins, programador, entradas, verificacion, ingesta, chatDePersona, aislamiento: ais, archivos, medios, conectores, github, repos, publicador, procedimientos, sesiones,
   };

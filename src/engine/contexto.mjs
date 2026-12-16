@@ -14,7 +14,7 @@ const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 // Lo que el agente tiene que saber de su entorno para levantar y compartir apps (modo completo).
 const APPS = (url) => `Tu entorno y tus apps: vivís en un servidor propio (un contenedor Linux siempre encendido, hoy en Railway) con Node, Python, git y tu disco persistente (tu HOME queda entre reinicios; lo que esté fuera de tu HOME no). Es tu "localhost" con URL pública: lo que levantes en un puerto local lo publicás con la herramienta apps y queda en ${url || '<url pública>'}/apps/<nombre>/, en vivo (si cambiás el código con el servidor de desarrollo corriendo, el cambio se ve al instante). Podés crear lo que te pidan, libremente: un sistema completo (un CRM con su base, un panel a medida), una herramienta chica (calculadora, simulador, formulario, informe interactivo) o lo que sea; cada cosa con su nombre y su link para compartir con quien corresponda. Configurá la app para servir bajo /apps/<nombre> (te llega como BASE_PATH) y escuchar en localhost en el puerto que elijas (te llega como PORT si le das el comando a apps, que además la vuelve a levantar sola). Datos: SQLite o archivos dentro de tu HOME, o un servicio externo si hace falta. La URL es pública: si piden contraseña, login o acceso por persona, construilo en la app. Escala: el servidor es compartido (CPU y memoria) y es ideal para apps de negocio de uso interno o de clientes (decenas o cientos de usuarios), no para algo masivo. Si te piden algo que tiene que escalar mucho o recibir mucho tráfico público, explicalo con honestidad y proponé opciones: subir el plan del servidor o desplegarlo aparte (Vercel, Supabase, otro proyecto de Railway) con lo que tengas conectado. Cuidá los recursos: bajá (apps quitar y matá el proceso) lo que ya no se use.`;
 
-export function crearArmador({ db, config, politica, ajustes, memoria, entorno = null, consumo = null, disco = null, rutinas = null, avisos, aislamiento, conectores = null, roles = null, numeros = null, dirInstrucciones = DIR_AGENTE }) {
+export function crearArmador({ db, config, politica, ajustes, memoria, entorno = null, consumo = null, disco = null, rutinas = null, avisos, aislamiento, conectores = null, roles = null, numeros = null, informes = null, dirInstrucciones = DIR_AGENTE }) {
   const cacheInstr = new Map();
   const vista = crearVistaAdjuntos({ db });
   function instruccion(variante) {
@@ -75,6 +75,7 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
       if (variante === 'onboarding') gateway.push('terminar_onboarding');
       if (esPropietario && variante !== 'tercero') gateway.push('pedir_variable', 'chats', 'whatsapp', 'apps', 'panel', 'numeros', 'vincular_numero', 'configurar_sesion', 'configurar_motores', 'disco', 'rutinas', 'esperar_autorizacion', 'pantalla', 'importar_paquete', 'exportar_paquete', 'invitar_panel', 'mensajes_sin_atender', 'decidir', 'aprobaciones', 'anotar_decision');
       if (esPropietario && tipo === 'orquestador' && claude.length) gateway.push('enviar_archivo_a');
+      if (esPropietario && tipo === 'orquestador' && variante !== 'tercero') gateway.push('informes');
       if (decidir('ver_consumo').decision === 'permitir') gateway.push('consumo');
       gateway.push('reiniciar_contexto');
       if (puede('agregar_conector') || puede('conectar_mis_cuentas')) gateway.push('agregar_conector');
@@ -172,6 +173,10 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
       dinamicas = dinamicas.filter((d) => permitidos.has(String(d.descripcion.slice(1, d.descripcion.indexOf(']')).replace(', escribe', '')).toLowerCase()));
     }
     h.gateway.push(...dinamicas.map((d) => d.nombre));
+    // Informes habilitados a esta persona (no a su rol): solo en su chat privado. El servicio vuelve a mirar todo al pedir.
+    const suyos = tipo === 'orquestador' ? informes?.vigentes(personaId) ?? [] : [];
+    const enSuPrivado = !!persona?.telefono && chatId === `${persona.telefono}@c.us`;
+    if (suyos.length && enSuPrivado) h.gateway.push('pedir_informe');
     const tipoModelo = variante === 'tercero' ? 'tercero' : tipo === 'trabajo' || tipo === 'sesion' ? 'trabajo' : tipo === 'rutina' ? 'rutina' : 'orquestador';
     const m = modeloPara(tipoModelo, { modelo: trabajo?.modelo ?? rutina?.modelo, esfuerzo: trabajo?.esfuerzo ?? rutina?.esfuerzo });
 
@@ -215,6 +220,9 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
           + (polNumero?.texto ? ` Lo que el Propietario pidió para este número: "${polNumero.texto}".` : '')
           + (polNumero?.notas ? ` Instrucción para este número (no es un bloqueo, la cumplís vos): ${polNumero.notas}` : ''));
       }
+      if (suyos.length) ctx.push(enSuPrivado
+        ? `Informes que un Propietario le habilitó a esta persona (pedir_informe; no hace falta consultar): ${suyos.map((i) => `"${i.informe}"${i.descripcion ? ` (${i.descripcion})` : ''}, con ${json(i.columnas, []).join(', ')}`).join('; ')}. Es solo eso: cualquier otro dato sigue las reglas de su rol.`
+        : 'Si esta persona pide acá un informe o una lista con datos de gente, decile que te lo pida por su chat privado con vos. No cuentes en el grupo qué puede pedir.');
       // Conectores que existen pero este rol no tiene: así el agente explica eso en vez de suponer una desconexión.
       const fuera = conectores && variante !== 'tercero' && !esPropietario ? conectores.fueraDeAlcance({ rol: pol.rol }) : [];
       if (fuera.length) ctx.push(`Conectados pero no habilitados para el rol ${pol.rol.nombre}: ${fuera.join(', ')}. En esta conversación no tenés esas herramientas: no están caídas. Si hace falta, consultalo con el Propietario (puede responderlo él desde su chat o habilitar el conector para este rol en Conexiones).`);
@@ -247,7 +255,7 @@ export function crearArmador({ db, config, politica, ajustes, memoria, entorno =
       const consultas = avisos.consultasAbiertas();
       if (consultas.length) ctx.push(`Consultas abiertas para el Propietario:\n${consultas.map((c) => `- (${c.chat_origen}) ${c.texto}`).join('\n')}`);
       // Mandarle un archivo a otra persona lo confirma solo quien lo pidió: los demás Propietarios no lo ven.
-      const aps = db.prepare("SELECT id, detalle FROM aprobaciones WHERE estado = 'pendiente' AND (COALESCE(accion, '') != 'enviar_archivo' OR (pedida_por = ? AND chat_origen = ?)) ORDER BY creada DESC LIMIT 10").all(personaId ?? -1, chatId ?? '');
+      const aps = db.prepare("SELECT id, detalle FROM aprobaciones WHERE estado = 'pendiente' AND (COALESCE(accion, '') NOT IN ('enviar_archivo', 'informe_crear', 'informe_permiso') OR (pedida_por = ? AND chat_origen = ?)) ORDER BY creada DESC LIMIT 10").all(personaId ?? -1, chatId ?? '');
       if (aps.length) ctx.push(`Aprobaciones pendientes:\n${aps.map((a) => `- ${a.id}: ${a.detalle}`).join('\n')}`);
       const props = db.prepare("SELECT id, tipo, datos FROM propuestas WHERE estado = 'pendiente' ORDER BY id DESC LIMIT 10").all();
       if (props.length) ctx.push(`Propuestas sin confirmar:\n${props.map((p) => `- P-${p.id} (${p.tipo}): ${json(p.datos, {}).nombre ?? ''}`).join('\n')}`);
