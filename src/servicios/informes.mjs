@@ -143,7 +143,7 @@ export function crearInformes({ db, conectores, archivos, salida, aprobaciones, 
     if (dias != null && !(dias >= 1 && dias <= 3650)) throw new ErrorAprobacion('El vencimiento va en días.');
     const nota = limpio(aclaracion, 300);
     const id = pedirOk(ctx, ACCION_PERMISO, `permiso para que ${p.nombre} pida "${i.nombre}"`, { informeId: i.id, personaId: p.id, telefono: p.telefono, rolId: p.rol_id, tope, dias }, 'Permiso permanente', [
-      `Para: ${p.nombre} (${p.rol}, termina en ${String(p.telefono).slice(-4)})`, ...(nota ? [`Ojo: ${nota}`] : []),
+      `Para: ${p.nombre} (${p.rol}, termina en ${String(p.telefono).slice(-4)})`, nota ? `Ojo: ${nota}` : 'Sin aclaración: si es de otra empresa, acá no lo dice.',
       `Informe: ${i.nombre}`, `Va a recibir: ${i.columnas.join(', ')}`, `Datos personales: ${i.datos_personales}`,
       'De cualquiera que pida, sin consultarte cada vez.', `Solo a su chat privado, hasta ${tope} por día.`,
       dias ? `Vence en ${dias} días.` : 'No vence: lo podés quitar cuando quieras.', 'Lo que ya recibió no se puede recuperar.',

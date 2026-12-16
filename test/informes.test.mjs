@@ -82,6 +82,13 @@ test('ficha del informe, ficha del permiso, y a partir de ahí lo pide sola: el 
   t.limpiar();
 });
 
+test('sin aclaración, la ficha lo dice', async () => {
+  const t = mundo({ guiones: { 'dale permiso': [usar('informes', { ...PERMISO, aclaracion: undefined })] } });
+  for (const x of ['armá el informe', 'sí, el uno', 'dale permiso']) await t.dice(x);
+  assert.match(t.ficha('A-2'), /Sin aclaración/);
+  t.limpiar();
+});
+
 test('es de esa persona: ni su compañero de rol, ni en un grupo, ni sin un mensaje suyo', async () => {
   const t = mundo();
   await t.habilitar();
