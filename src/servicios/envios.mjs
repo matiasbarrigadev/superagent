@@ -8,9 +8,9 @@ import crypto from 'node:crypto';
 import { auditar } from '../db/index.mjs';
 import { json } from '../util.mjs';
 import { ErrorAprobacion } from './aprobaciones.mjs';
+import { VIGENCIA } from './confirmacion.mjs';
 
 export const ACCION_ENVIO = 'enviar_archivo';
-export const VIGENCIA_ENVIO = 24 * 3_600_000;
 // Ningún chat se llama así: la copia no se puede pedir como F-n desde ninguna conversación, tampoco desde la de destino.
 const CHAT_COPIA = 'envio';
 
@@ -18,21 +18,12 @@ const huella = (datos) => crypto.createHash('sha256').update(datos).digest('hex'
 const plano = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const pesa = (b) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
-export function crearEnvios({ db, archivos, salida, aprobaciones, politica, ajustes, bitacora = null, despertar = () => {}, reloj = () => Date.now() }) {
+export function crearEnvios({ db, archivos, salida, aprobaciones, confirmacion, ajustes, bitacora = null, despertar = () => {}, reloj = () => Date.now() }) {
   const registrada = `SELECT p.id, p.nombre, p.telefono, p.rol_id, r.nombre AS rol FROM personas p JOIN roles r ON r.id = p.rol_id
     WHERE p.activa = 1 AND p.alta_manual = 1 AND p.telefono IS NOT NULL`;
   const enUnaLinea = (p) => `${p.nombre ?? 'Sin nombre'} (${p.rol}, termina en ${String(p.telefono).slice(-4)})`;
 
-  /** Tiene autoridad hoy: Propietario activo, con el número verificado o desde el panel. */
-  function conAutoridad(personaId, chatId) {
-    const p = db.prepare('SELECT verificada FROM personas WHERE id = ? AND activa = 1').get(personaId ?? -1);
-    return !!p && (!!p.verificada || chatId === `panel:${personaId}`)
-      && politica.para({ personaId }).decidir('aprobar').decision === 'permitir';
-  }
-
-  /** Escribió algo en lo que esta corrida está atendiendo (no un aviso del sistema). Con `desde`, después de ese momento. */
-  const escribioEnLaCorrida = (corridaId, personaId, desde = 0) => !!db.prepare(`SELECT 1 FROM mensajes WHERE corrida_id = ? AND persona_id = ?
-    AND from_me = 0 AND tipo != 'evento' AND session != 'interno' AND recibido > ? LIMIT 1`).get(corridaId ?? -1, personaId ?? -1, desde);
+  const { conAutoridad, escribioEnLaCorrida } = confirmacion;
 
   /** La persona de destino, por nombre o por su id interno. Un número o un chat escritos no valen, aunque sean de alguien registrado. */
   function destino({ persona = null, personaId = null }) {
@@ -99,12 +90,7 @@ export function crearEnvios({ db, archivos, salida, aprobaciones, politica, ajus
     antesDeAprobar(a, { personaId, donde, chatId, corridaId }) {
       const d = a.datos;
       if (d.salidaId) throw new ErrorAprobacion(`${a.id} ya se mandó.`, 409);
-      if (personaId !== a.pedida_por) throw new ErrorAprobacion(`${a.id} lo confirma solo quien lo pidió.`, 403);
-      if (!['charla', 'whatsapp'].includes(donde) || chatId !== a.chat_origen) throw new ErrorAprobacion(`${a.id} se confirma con un mensaje en la charla donde se pidió.`, 403);
-      const ficha = db.prepare('SELECT estado, enviado FROM salida WHERE id = ?').get(d.fichaId ?? -1);
-      if (ficha?.estado !== 'enviado') throw new ErrorAprobacion(`La ficha de ${a.id} todavía no le llegó: esperá y que confirme después de verla.`, 409);
-      if (donde === 'charla' && !escribioEnLaCorrida(corridaId, personaId, ficha.enviado)) throw new ErrorAprobacion(`Para ${a.id} hace falta un mensaje de quien lo pidió, posterior a la ficha.`, 409);
-      if (reloj() - a.creada >= VIGENCIA_ENVIO) { cerrar(a, 'vencida', 'pasaron 24 horas sin confirmación'); throw new ErrorAprobacion(`${a.id} venció: pasaron 24 horas. Si todavía hace falta, pedilo de nuevo.`, 410); }
+      confirmacion.exigir(a, { personaId, donde, chatId, corridaId }, () => cerrar(a, 'vencida', 'pasaron 24 horas sin confirmación'));
       let cambio = null;
       if (!conAutoridad(personaId, chatId)) cambio = 'quien lo pidió ya no tiene autoridad';
       const p = db.prepare(`${registrada} AND p.id = ?`).get(d.personaId);
@@ -136,7 +122,7 @@ export function crearEnvios({ db, archivos, salida, aprobaciones, politica, ajus
   function revisar() {
     const ahora = reloj();
     const filas = (sql, ...x) => db.prepare(`SELECT * FROM aprobaciones WHERE accion = '${ACCION_ENVIO}' AND ${sql}`).all(...x).map((a) => ({ ...a, datos: json(a.datos, {}) }));
-    for (const a of filas("estado = 'pendiente' AND creada <= ?", ahora - VIGENCIA_ENVIO)) cerrar(a, 'vencida', 'pasaron 24 horas sin confirmación');
+    for (const a of filas("estado = 'pendiente' AND creada <= ?", ahora - VIGENCIA)) cerrar(a, 'vencida', 'pasaron 24 horas sin confirmación');
     for (const a of filas("estado = 'aprobada' AND json_extract(datos, '$.entrega') IS NULL")) {
       const s = db.prepare('SELECT estado, error, enviado FROM salida WHERE id = ?').get(a.datos.salidaId ?? -1);
       if (!s || s.estado === 'pendiente') continue;

@@ -123,6 +123,23 @@ archivo de la charla a otra persona sin cambiar eso:
 - Detectar datos personales depende del agente. Los chats privados de los Propietarios comparten carpeta: mirá el nombre
   y la fecha del archivo en la ficha. Lo que ya se envió no se puede recuperar con seguridad.
 
+## Informes que una persona pide sola
+
+Para lo que se repite (la misma lista, cada vez de otro evento), un Propietario puede habilitar a **una persona**, no a
+su rol, para que lo pida por su chat privado sin aprobación cada vez (`informes`):
+
+- El informe es una consulta fija a un conector de solo lectura, con columnas fijas. Quien pide solo elige de una lista
+  (por ejemplo, el evento). Si la respuesta trae otras columnas o llega cortada, no sale.
+- Crear el informe y dar el permiso piden ficha y un sí posterior del Propietario que lo pidió. Desde el panel no se dan.
+- El pedido tiene que ser un mensaje de esa persona, en su privado y desde el número con el que se le dio el permiso. El
+  archivo lo arma el sistema y va siempre a ese número; su charla no gana acceso al conector.
+- Hay un tope por día (20 si no se dice otra cosa). Al pasarlo se corta hasta el día siguiente y se le avisa, una vez,
+  a quien dio el permiso.
+- Lo quita cualquier Propietario en el momento, y frena lo que estaba en cola. Deja de valer si la persona cambia de
+  número o de rol, o se da de baja.
+- Cada entrega queda registrada (quién, qué, cuándo, cuántas filas), sin el contenido. La copia se borra al salir.
+- Prueba que el mensaje salió de su WhatsApp, no quién tenía el teléfono. Lo que ya recibió no se puede recuperar.
+
 ## La bandeja del panel
 
 **Panel → Bandeja** muestra todas las conversaciones como en WhatsApp:
