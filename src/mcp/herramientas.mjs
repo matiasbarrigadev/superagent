@@ -71,6 +71,37 @@ export const rutaPanelPermitida = (ruta, metodo = 'GET') => !PANEL_FUERA.some((r
   // Los motores y el disco se cambian con sus herramientas (ficha y confirmación en otro mensaje).
   && !(metodo !== 'GET' && /^\/api\/(motores|disco)(\/|$)/.test(ruta));
 
+// Los pedidos y propuestas los decide una persona: con decidir (que mira quién contestó y cuándo) o en el panel.
+const DECISION = /^\/api\/(aprobaciones|propuestas)(\/|$)/i;
+
+/**
+ * La ruta como la va a entender quien la reciba: sin "./", sin barras repetidas y sin letras codificadas. Las reglas
+ * se miran sobre esto y es lo que se pide, así una ruta escrita de otra forma no las esquiva.
+ */
+export function rutaLimpia(ruta) {
+  const r = String(ruta ?? '').trim();
+  if (!r.startsWith('/api/') || /[\\#\s]/.test(r)) return null;
+  const [camino, ...q] = r.split('?');
+  let limpio;
+  try { limpio = decodeURIComponent(camino); } catch { return null; }
+  if (/[%\\?#\s]|\/\/|\/\.{1,2}(\/|$)/.test(limpio)) return null;
+  return { camino: limpio, entera: q.length ? `${limpio}?${q.join('?')}` : limpio };
+}
+
+// Lo que sale hacia otra persona va por las herramientas que dejan registro y piden lo que haya que pedir.
+const WA_ENVIAR = /^\/api\/(send|reply|forward)/i;
+// Claves de la API, integraciones y el servidor: nunca por acá, ni para leer.
+const WA_SISTEMA = /^\/api\/(keys|apps)(\/|$)|^\/api\/server\/(?!(version|status)\/?$)/i;
+// Lo único que cambia algo sin preguntar: no le hace llegar nada a otra persona. Cualquier otra ruta, también una que
+// WAHA agregue después, espera el sí del Propietario.
+const S = '/api/[^/]+', ID = '[^/]+';
+const WA_LIBRE = new RegExp(`^(${[
+  '/api/(startTyping|stopTyping|star)', '/api/contacts/(block|unblock)', `${S}/contacts/${ID}`, `${S}/presence(/${ID}/subscribe)?`, `${S}/calls/reject`, `${S}/media/convert/(voice|video)`,
+  `${S}/chats/overview`, `${S}/chats/${ID}/(messages/read|archive|unarchive|unread)`,
+  `${S}/labels(/${ID}|/chats/${ID})?`, `${S}/channels/${ID}/(follow|unfollow|mute|unmute)`, `${S}/channels/search/by-(view|text)`,
+  `${S}/groups/refresh`,
+].join('|')})/?$`, 'i');
+
 export function crearHerramientas({ db, politica = null, rutaAprobaciones = null, despertarSegunRuta = null, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, envios = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
   const vista = crearVistaAdjuntos({ db });
   /**
@@ -125,6 +156,56 @@ export function crearHerramientas({ db, politica = null, rutaAprobaciones = null
       return fichaConector(db, conId, { roles, soloLectura: typeof cuerpo.solo_lectura === 'boolean' ? cuerpo.solo_lectura : null });
     }
     return 'Cambio de configuración de roles o conectores.';
+  }
+  /** Lo escribió esa persona, en un mensaje que atiende esta corrida y posterior a la ficha (no un aviso ni la misma corrida). */
+  const contestoDespues = (ctx, previa) => previa.corridaId !== ctx.corridaId && !!db.prepare(`SELECT 1 FROM mensajes WHERE corrida_id = ?
+    AND persona_id = ? AND from_me = 0 AND tipo != 'evento' AND session != 'interno' AND recibido >= ? LIMIT 1`).get(ctx.corridaId ?? -1, ctx.personaId ?? -1, previa.ts);
+  /** Cambio delicado: devuelve la ficha para mostrar, o null si el Propietario ya la vio y contestó. */
+  function faltaConfirmar(ctx, clave, confirmado, ficha) {
+    const previa = fichasMostradas.get(clave);
+    if (!confirmado || !previa) {
+      fichasMostradas.set(clave, { corridaId: ctx.corridaId, ts: reloj() });
+      return `Todavía no se aplicó. Explicale esto al Propietario con tus palabras y preguntale si lo confirma:\n${ficha()}\nCuando te confirme en un mensaje nuevo, repetí exactamente esta llamada con confirmado: true.`;
+    }
+    if (!contestoDespues(ctx, previa)) throw new ErrorHerramienta('El Propietario todavía no vio la ficha: mostrásela y esperá a que conteste antes de confirmar.');
+    fichasMostradas.delete(clave);
+    return null;
+  }
+  /** Ficha de una llamada a WhatsApp que otros van a ver: a quién, qué y con qué texto, entero. */
+  function fichaWhatsapp(metodo, camino, cuerpo) {
+    const ver = JSON.stringify(cuerpo ?? {}, (k, v) => (k === 'data' && typeof v === 'string' ? `(archivo de ${Math.round(v.length * 0.75)} bytes)` : v), 1);
+    if (ver.length > 5000) throw new ErrorHerramienta('Es demasiado largo para mostrárselo entero al Propietario: acortalo.');
+    const ids = [...new Set(`${camino} ${ver}`.match(/[\w.-]+@(c\.us|g\.us|lid|newsletter|broadcast|s\.whatsapp\.net)/g) ?? [])];
+    const quienes = ids.map((id) => {
+      const nombre = db.prepare('SELECT nombre FROM chats WHERE id = ?').get(id)?.nombre ?? db.prepare("SELECT nombre FROM personas WHERE telefono <> '' AND telefono = ?").get(id.split('@')[0])?.nombre;
+      return nombre ? `${nombre} (${id})` : `${id} (sin nombre registrado)`;
+    });
+    return `Esto lo ven otras personas en WhatsApp: ${metodo} ${camino}${quienes.length ? `\nA quién toca: ${quienes.join('; ')}` : ''}\nContenido completo: ${ver}\n(Decile a quién le llega y el texto tal cual, sin resumirlo.)`;
+  }
+  const rolPorId = (id) => db.prepare('SELECT id, nombre, descripcion, permisos FROM roles WHERE id = ?').get(Number(id));
+  const fichaPorTelefono = (tel) => db.prepare(`SELECT id, nombre, rol_id, alta_manual FROM personas WHERE telefono = ? OR (length(telefono) >= 10 AND substr(telefono, -10) = substr(?, -10))
+    ORDER BY alta_manual DESC, id LIMIT 1`).get(soloDigitos(tel), soloDigitos(tel));
+  /** Alta que hay que confirmar: le cambia el rol a alguien que ya estaba, o da autoridad de Propietario. Si no, null. */
+  function altaDelicada(telefono, rol) {
+    if (!rol) return null;
+    const previa = fichaPorTelefono(telefono);
+    if (previa?.alta_manual && previa.rol_id !== rol.id) return `${previa.nombre ?? 'Esa persona'} ya está dada de alta: pasa de "${rolPorId(previa.rol_id)?.nombre}" a "${rol.nombre}".\n${fichaRol(db, rol)}`;
+    if (normalizar(rol.permisos).aprobar && previa?.rol_id !== rol.id) return `Queda como "${rol.nombre}", con autoridad para aprobar y cambiar todo.\n${fichaRol(db, rol)}`;
+    return null;
+  }
+  /** Ficha de un cambio de personas por la API del panel, o null si no cambia lo que alguien puede hacer. */
+  function fichaDePersona(metodo, camino, cuerpo) {
+    const quien = (id) => { const p = db.prepare('SELECT p.nombre, p.telefono, r.nombre AS rol FROM personas p LEFT JOIN roles r ON r.id = p.rol_id WHERE p.id = ?').get(Number(id)); return p ? `${p.nombre ?? `+${p.telefono}`} (rol "${p.rol}")` : 'Esa persona'; };
+    const enCliente = /^\/api\/clientes\/([^/]+)\/roles\/?$/i.exec(camino);
+    if (enCliente) return `${quien(cuerpo.personaId)}: en el cliente ${enCliente[1]} pasa a tener ${cuerpo.rolId == null ? 'su rol de siempre' : `el rol "${rolPorId(cuerpo.rolId)?.nombre ?? cuerpo.rolId}"`}.`;
+    if (!/^\/api\/personas(\/|$)/i.test(camino)) return null;
+    const id = /^\/api\/personas\/([^/]+)/i.exec(camino)?.[1];
+    if (!id) return altaDelicada(cuerpo.telefono, rolPorId(cuerpo.rolId));
+    if (/\/fusionar\/?$/i.test(camino)) return `Se unen dos fichas: queda ${quien(id)} y se desactiva ${quien(cuerpo.con)}.`;
+    if (metodo === 'DELETE') return `Se da de baja a ${quien(id)}.`;
+    if (cuerpo.rolId === undefined) return null;
+    const rol = rolPorId(cuerpo.rolId);
+    return `${quien(id)} pasa al rol "${rol?.nombre ?? cuerpo.rolId}".${rol ? `\n${fichaRol(db, rol)}` : ''}`;
   }
   const aplicarSiEsDueño = (ctx, id, hecho) => {
     if (!ctx.completo) return null;
@@ -601,6 +682,11 @@ export function crearHerramientas({ db, politica = null, rutaAprobaciones = null
         if (!existe && !propuesto) throw new ErrorHerramienta(`No existe el rol "${r}". Proponelo primero con proponer_rol.`);
         if (existe && excesos(ctx.rol.permisos, existe.permisos).length) throw new ErrorHerramienta('No se puede asignar un rol con más permisos que los de quien lo pide.');
         const id = propuestas.crear({ tipo: 'persona', datos: { nombre: texto(nombre, 80), telefono: tel, rol: r }, personaOrigen: ctx.personaId, chatOrigen: ctx.chatId });
+        const delicada = ctx.completo && altaDelicada(tel, db.prepare('SELECT id, nombre, descripcion, permisos FROM roles WHERE nombre = ?').get(r));
+        if (delicada) {
+          fichasMostradas.set(`propuesta|${id}`, { corridaId: ctx.corridaId, ts: reloj() });
+          return `Propuesta ${id}: todavía no se aplicó. Explicale esto al Propietario con tus palabras y preguntale si lo confirma:\n${delicada}\nSi confirma en un mensaje nuevo, usá decidir con ${id}.`;
+        }
         const hechoPersona = aplicarSiEsDueño(ctx, id, `Listo: ${texto(nombre, 80)} (+${tel}) quedó dado de alta como ${r}.`);
         if (hechoPersona) return hechoPersona;
         if (!esPanel(ctx.chatId)) avisos.alPropietario(`Propuesta ${id}: ${texto(nombre, 80)} (+${tel}) como ${r}. Confirmala en el panel o respondé "confirmo ${id}".`, { whatsapp: false });
@@ -1138,8 +1224,9 @@ Contáselo en simple${r.modo === 'grupo' ? ' (incluido que lo que se pide queda 
             return `${a.id} ${a.estado}.${a.resultado ? ` ${typeof a.resultado === 'string' ? a.resultado : JSON.stringify(a.resultado)}` : ''} Quien lo pidió recibe el aviso.`;
           }
           if (/^P-\d+$/.test(x)) {
-            // Un rol que propusiste en esta misma corrida: el Propietario tiene que ver la ficha y contestar primero.
-            if (fichasMostradas.get(`propuesta|${x}`)?.corridaId === ctx.corridaId) throw new ErrorHerramienta(`${x} lo propusiste en esta misma corrida: mostrale la ficha al Propietario y esperá a que conteste.`);
+            // Lo que se propuso con ficha: el Propietario tiene que verla y contestar primero.
+            const previa = fichasMostradas.get(`propuesta|${x}`);
+            if (si && previa && !contestoDespues(ctx, previa)) throw new ErrorHerramienta(`${x} todavía no tiene respuesta: mostrale la ficha al Propietario y esperá a que conteste.`);
             fichasMostradas.delete(`propuesta|${x}`);
             const actor = { personaId: ctx.personaId, permisos: ctx.rol?.permisos };
             const p = si ? propuestas.confirmar(x, actor, { avisar: false, donde: 'charla' }) : propuestas.descartar(x, actor, { donde: 'charla' });
@@ -1151,24 +1238,33 @@ Contáselo en simple${r.modo === 'grupo' ? ' (incluido que lo que se pide queda 
     },
 
     whatsapp: {
-      descripcion: 'Solo el Propietario: acceso directo a la API de WAHA (motor GOWS, la que conecta el número de WhatsApp). Sirve para todo lo que las otras herramientas no cubren: grupos (crear, nombre, descripción, foto, participantes, admins, invitaciones, pedidos para entrar, quién puede escribir o editar la info), contactos (foto de perfil, ver si un número tiene WhatsApp con /api/contacts/check-exists), chats (mensajes anteriores, marcar leído o no leído, foto), estados/historias (/api/{session}/status/text, image, video, voice), etiquetas (crear, asignar a chats), canales (crear, buscar, seguir), presencia (en línea, escribiendo), mensajes de evento de calendario (/api/{session}/events) y rechazar llamadas (/api/{session}/calls/reject). La ruta usa {session} (por ejemplo GET /api/{session}/groups, GET /api/{session}/chats/<chatId>/messages?limit=20). Documentación: https://waha.devlike.pro/docs/overview/introduction/ . Para contestarle a alguien usá responder o iniciar_conversacion, así queda registrado. No se puede desvincular ni borrar la sesión desde acá.',
+      descripcion: 'Solo el Propietario: acceso directo a la API de WAHA (motor GOWS, la que conecta el número de WhatsApp). Sirve para todo lo que las otras herramientas no cubren: grupos (crear, nombre, descripción, foto, participantes, admins, invitaciones, pedidos para entrar, quién puede escribir o editar la info), contactos (foto de perfil, ver si un número tiene WhatsApp con /api/contacts/check-exists), chats (mensajes anteriores, marcar leído o no leído, foto), estados/historias (/api/{session}/status/text, image, video, voice), etiquetas (crear, asignar a chats), canales (crear, buscar, seguir), presencia (en línea, escribiendo), mensajes de evento de calendario (/api/{session}/events) y rechazar llamadas (/api/{session}/calls/reject). La ruta usa {session} (por ejemplo GET /api/{session}/groups, GET /api/{session}/chats/<chatId>/messages?limit=20). Documentación: https://waha.devlike.pro/docs/overview/introduction/ . Lo que otros ven o reciben (un evento, editar o borrar un mensaje, un estado, un canal, crear un grupo o cambiarle algo o la gente, tu perfil) primero te devuelve la ficha y se hace cuando el Propietario confirma en un mensaje nuevo. Los mensajes y archivos comunes no van por acá: para eso están responder, iniciar_conversacion, enviar_archivo y enviar_archivo_a, que dejan registro. No se puede desvincular ni borrar la sesión desde acá.',
       esquema: {
         type: 'object',
         properties: {
           metodo: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
           ruta: { type: 'string', description: 'Ruta de la API, empieza con /api/.' },
           cuerpo: { type: 'object', description: 'JSON del cuerpo (POST, PUT, PATCH).' },
+          confirmado: { type: 'boolean', description: 'Lo que otros ven o reciben: true solo después de que el Propietario confirme en un mensaje nuevo.' },
         },
         required: ['metodo', 'ruta'],
       },
-      async ejecutar(ctx, { metodo, ruta, cuerpo = null }) {
+      async ejecutar(ctx, { metodo, ruta, cuerpo = null, confirmado = false }) {
         if (ctx.decidir('aprobar').decision !== 'permitir') throw new ErrorHerramienta('Solo el Propietario usa la API de WhatsApp.');
         if (!waha?.api) throw new ErrorHerramienta('WAHA no está disponible.');
-        const r = String(ruta ?? '').trim();
+        const limpia = rutaLimpia(ruta);
+        const r = limpia?.entera ?? '';
         if (!/^\/api\/[\w{}@.\-/?=&%:,+]*$/.test(r) || r.includes('..')) throw new ErrorHerramienta('La ruta tiene que empezar con /api/ (por ejemplo /api/{session}/groups).');
+        if (WA_ENVIAR.test(limpia.camino)) throw new ErrorHerramienta('Por acá no se mandan mensajes ni archivos: usá responder, enviar_archivo (esta charla), iniciar_conversacion (escribirle a otro) o enviar_archivo_a (un archivo para otra persona, con confirmación).');
         // Lo que dejaría al agente sin número (o cambiaría el webhook firmado) queda en el panel.
-        if (/^\/api\/sessions(\/|$|\?)/.test(r) && metodo !== 'GET') throw new ErrorHerramienta('La sesión (vincular, desvincular, reiniciar, webhook) se maneja desde el panel.');
-        if (/^\/api\/\{session\}\/auth\b|^\/api\/[^/]+\/auth\b|\/logout\b/.test(r)) throw new ErrorHerramienta('La vinculación del número se maneja desde el panel.');
+        if (/^\/api\/sessions(\/|$|\?)/i.test(r) && metodo !== 'GET') throw new ErrorHerramienta('La sesión (vincular, desvincular, reiniciar, webhook) se maneja desde el panel.');
+        if (/^\/api\/\{session\}\/auth\b|^\/api\/[^/]+\/auth\b|\/logout\b/i.test(r)) throw new ErrorHerramienta('La vinculación del número se maneja desde el panel.');
+        if (WA_SISTEMA.test(limpia.camino)) throw new ErrorHerramienta('Las claves, las integraciones y el servidor de WhatsApp no se tocan desde acá.');
+        // Lo que lleva algo a otra persona se hace recién con el sí del Propietario.
+        if (metodo !== 'GET' && !WA_LIBRE.test(limpia.camino)) {
+          const ficha = faltaConfirmar(ctx, `${ctx.personaId}|wa|${metodo}|${r}|${JSON.stringify(cuerpo ?? {})}`, confirmado, () => fichaWhatsapp(metodo, r, cuerpo));
+          if (ficha) return ficha;
+        }
         let res;
         try { res = await waha.api(metodo, r, cuerpo); } catch (e) { throw new ErrorHerramienta(e.message); }
         auditar(db, 'whatsapp.api', { actor: String(ctx.personaId ?? ''), rol: ctx.rol?.nombre, detalle: { metodo, ruta: r.split('?')[0], status: res.status } });
@@ -1187,31 +1283,32 @@ Contáselo en simple${r.modo === 'grupo' ? ' (incluido que lo que se pide queda 
           metodo: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
           ruta: { type: 'string', description: 'Ruta de la API del panel, empieza con /api/ (por ejemplo /api/roles).' },
           cuerpo: { type: 'object', description: 'JSON del cuerpo (POST, PUT, PATCH).' },
-          confirmado: { type: 'boolean', description: 'Roles y conectores: true solo después de mostrarle la ficha al Propietario y que confirme en un mensaje nuevo.' },
+          confirmado: { type: 'boolean', description: 'Roles, conectores y lo que puede hacer una persona: true solo después de mostrarle la ficha al Propietario y que confirme en un mensaje nuevo.' },
         },
         required: ['metodo', 'ruta'],
       },
       async ejecutar(ctx, { metodo, ruta, cuerpo = null, confirmado = false }) {
         if (ctx.decidir('aprobar').decision !== 'permitir' || !ctx.completo) throw new ErrorHerramienta('Solo el Propietario, en su charla, usa el panel a través tuyo.');
         if (!panel) throw new ErrorHerramienta('El panel no está disponible.');
-        const r = String(ruta ?? '').trim();
+        const limpia = rutaLimpia(ruta);
+        const r = limpia?.entera ?? '';
         const m = String(metodo ?? 'GET').toUpperCase();
         if (!/^\/api\/[\w\-/?=&%.,:]*$/.test(r) || r.includes('..')) throw new ErrorHerramienta('La ruta tiene que empezar con /api/ (por ejemplo /api/roles).');
-        const camino = r.split('?')[0];
+        const camino = limpia.camino;
+        if (m !== 'GET' && DECISION.test(camino)) throw new ErrorHerramienta('Los pedidos (A-n) y las propuestas (P-n) se deciden con decidir, cuando el Propietario contesta.');
         if (!rutaPanelPermitida(camino, m)) throw new ErrorHerramienta('Eso lo hace el Propietario directo en el panel (es de su cuenta o de la conexión del sistema).');
         if (/^\/api\/paquetes(\/|$)/.test(camino)) throw new ErrorHerramienta('Para paquetes usá importar_paquete (con ensayo y confirmación) o exportar_paquete.');
         if (m !== 'GET' && /^\/api\/rutinas(\/|$)/.test(camino)) throw new ErrorHerramienta('Para crear rutinas usá programar_rutina; para cambiarlas, pausarlas o borrarlas, la herramienta rutinas.');
         // Roles y conectores: primero la ficha al Propietario, y se aplica recién cuando confirma (en otro mensaje).
         if (m !== 'GET' && /^\/api\/(roles|conectores)(\/|$)/.test(camino)) {
-          const clave = `${ctx.personaId}|${m}|${camino}|${JSON.stringify(cuerpo ?? {})}`;
-          const previa = fichasMostradas.get(clave);
-          if (!confirmado || !previa) {
-            const ficha = fichaDeCambio(m, camino, cuerpo ?? {});
-            fichasMostradas.set(clave, { corridaId: ctx.corridaId, ts: reloj() });
-            return `Todavía no se aplicó. Explicale esto al Propietario con tus palabras (qué va a poder hacer de verdad, qué pide aprobación y qué queda solo como instrucción) y preguntale si lo confirma:\n${ficha}\nCuando te confirme en un mensaje nuevo, repetí exactamente esta llamada con confirmado: true.`;
-          }
-          if (previa.corridaId === ctx.corridaId) throw new ErrorHerramienta('El Propietario todavía no vio la ficha: mostrásela y esperá a que conteste antes de confirmar.');
-          fichasMostradas.delete(clave);
+          const ficha = faltaConfirmar(ctx, `${ctx.personaId}|${m}|${camino}|${JSON.stringify(cuerpo ?? {})}`, confirmado, () => `${fichaDeCambio(m, camino, cuerpo ?? {})}\n(Contale qué va a poder hacer de verdad, qué pide aprobación y qué queda solo como instrucción.)`);
+          if (ficha) return ficha;
+        }
+        // Lo que cambia qué puede hacer una persona, igual.
+        const dePersona = m !== 'GET' ? fichaDePersona(m, camino, cuerpo ?? {}) : null;
+        if (dePersona) {
+          const ficha = faltaConfirmar(ctx, `${ctx.personaId}|${m}|${camino}|${JSON.stringify(cuerpo ?? {})}`, confirmado, () => dePersona);
+          if (ficha) return ficha;
         }
         let res;
         try { res = await panel({ personaId: ctx.personaId, metodo: m, ruta: r, cuerpo }); } catch (e) { throw new ErrorHerramienta(e.message); }

@@ -95,7 +95,10 @@ export function crearWaha({ url, apiKey, session, hookUrl, hmacKey, fetch: f = g
       const r = await llamar(ruta.replaceAll('{session}', session), { method: metodo, body: cuerpo ?? undefined });
       const tipo = r.headers.get('content-type') ?? '';
       const datos = tipo.includes('json') ? await r.json().catch(() => null) : tipo.startsWith('text/') ? await r.text() : `(${tipo || 'binario'}, ${r.headers.get('content-length') ?? '?'} bytes)`;
-      return { status: r.status, datos };
+      // Con la clave del webhook se podría simular un mensaje del Propietario: las claves del gateway no salen de acá.
+      let t = JSON.stringify(datos) ?? 'null';
+      for (const clave of [apiKey, hmacKey]) if (clave) t = t.replaceAll(clave, '(oculta)');
+      return { status: r.status, datos: JSON.parse(t) };
     },
 
     /** PNG del QR. Solo existe mientras el estado es SCAN_QR_CODE. */
