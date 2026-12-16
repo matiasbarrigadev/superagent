@@ -90,7 +90,17 @@ export function rutaLimpia(ruta) {
 
 // Lo que sale hacia otra persona va por las herramientas que dejan registro y piden lo que haya que pedir.
 const WA_ENVIAR = /^\/api\/(send|reply|forward)/i;
-const WA_ESTADO = /^\/api\/[^/]+\/status(\/|$)/i;
+// Claves de la API, integraciones y el servidor: nunca por acá, ni para leer.
+const WA_SISTEMA = /^\/api\/(keys|apps)(\/|$)|^\/api\/server\/(?!(version|status)\/?$)/i;
+// Lo único que cambia algo sin preguntar: no le hace llegar nada a otra persona. Cualquier otra ruta, también una que
+// WAHA agregue después, espera el sí del Propietario.
+const S = '/api/[^/]+', ID = '[^/]+';
+const WA_LIBRE = new RegExp(`^(${[
+  '/api/(startTyping|stopTyping|star)', '/api/contacts/(block|unblock)', `${S}/contacts/${ID}`, `${S}/presence(/${ID}/subscribe)?`, `${S}/calls/reject`, `${S}/media/convert/(voice|video)`,
+  `${S}/chats/overview`, `${S}/chats/${ID}/(messages/read|archive|unarchive|unread)`,
+  `${S}/labels(/${ID}|/chats/${ID})?`, `${S}/channels/${ID}/(follow|unfollow|mute|unmute)`, `${S}/channels/search/by-(view|text)`,
+  `${S}/groups/refresh`, `${S}/groups/${ID}/settings/security/[a-z-]+`,
+].join('|')})/?$`, 'i');
 
 export function crearHerramientas({ db, politica = null, rutaAprobaciones = null, despertarSegunRuta = null, esperas = null, pantallas = null, estadoEntorno = null, disco = null, rutinas = null, motores = null, cuentaCodex = null, numeros = null, paquetes = null, despertarPropietarios = null, panel = null, waha = null, apps = null, publicUrl = null, bitacora = null, consumo = null, envios = null, salida, ajustes, memoria, entorno = null, avisos, aprobaciones, propuestas, archivos = null, aislamiento = null, conectores = null, repos = null, github = null, publicador = null, sesiones = null, chatDePersona = () => null, despertarSalida = () => {}, reloj = () => Date.now() }) {
   const vista = crearVistaAdjuntos({ db });
@@ -160,6 +170,17 @@ export function crearHerramientas({ db, politica = null, rutaAprobaciones = null
     if (!contestoDespues(ctx, previa)) throw new ErrorHerramienta('El Propietario todavía no vio la ficha: mostrásela y esperá a que conteste antes de confirmar.');
     fichasMostradas.delete(clave);
     return null;
+  }
+  /** Ficha de una llamada a WhatsApp que otros van a ver: a quién, qué y con qué texto, entero. */
+  function fichaWhatsapp(metodo, camino, cuerpo) {
+    const ver = JSON.stringify(cuerpo ?? {}, (k, v) => (k === 'data' && typeof v === 'string' ? `(archivo de ${Math.round(v.length * 0.75)} bytes)` : v), 1);
+    if (ver.length > 5000) throw new ErrorHerramienta('Es demasiado largo para mostrárselo entero al Propietario: acortalo.');
+    const ids = [...new Set(`${camino} ${ver}`.match(/[\w.-]+@(c\.us|g\.us|lid|newsletter|broadcast|s\.whatsapp\.net)/g) ?? [])];
+    const quienes = ids.map((id) => {
+      const nombre = db.prepare('SELECT nombre FROM chats WHERE id = ?').get(id)?.nombre ?? db.prepare("SELECT nombre FROM personas WHERE telefono <> '' AND telefono = ?").get(id.split('@')[0])?.nombre;
+      return nombre ? `${nombre} (${id})` : `${id} (sin nombre registrado)`;
+    });
+    return `Esto lo ven otras personas en WhatsApp: ${metodo} ${camino}${quienes.length ? `\nA quién toca: ${quienes.join('; ')}` : ''}\nContenido completo: ${ver}\n(Decile a quién le llega y el texto tal cual, sin resumirlo.)`;
   }
   const rolPorId = (id) => db.prepare('SELECT id, nombre, descripcion, permisos FROM roles WHERE id = ?').get(Number(id));
   const fichaPorTelefono = (tel) => db.prepare(`SELECT id, nombre, rol_id, alta_manual FROM personas WHERE telefono = ? OR (length(telefono) >= 10 AND substr(telefono, -10) = substr(?, -10))
@@ -1217,14 +1238,14 @@ Contáselo en simple${r.modo === 'grupo' ? ' (incluido que lo que se pide queda 
     },
 
     whatsapp: {
-      descripcion: 'Solo el Propietario: acceso directo a la API de WAHA (motor GOWS, la que conecta el número de WhatsApp). Sirve para todo lo que las otras herramientas no cubren: grupos (crear, nombre, descripción, foto, participantes, admins, invitaciones, pedidos para entrar, quién puede escribir o editar la info), contactos (foto de perfil, ver si un número tiene WhatsApp con /api/contacts/check-exists), chats (mensajes anteriores, marcar leído o no leído, foto), estados/historias (/api/{session}/status/text, image, video, voice; primero la ficha y sale cuando el Propietario confirma), etiquetas (crear, asignar a chats), canales (crear, buscar, seguir), presencia (en línea, escribiendo), mensajes de evento de calendario (/api/{session}/events) y rechazar llamadas (/api/{session}/calls/reject). La ruta usa {session} (por ejemplo GET /api/{session}/groups, GET /api/{session}/chats/<chatId>/messages?limit=20). Documentación: https://waha.devlike.pro/docs/overview/introduction/ . No manda mensajes ni archivos a nadie: para eso están responder, iniciar_conversacion, enviar_archivo y enviar_archivo_a, que dejan registro. No se puede desvincular ni borrar la sesión desde acá.',
+      descripcion: 'Solo el Propietario: acceso directo a la API de WAHA (motor GOWS, la que conecta el número de WhatsApp). Sirve para todo lo que las otras herramientas no cubren: grupos (crear, nombre, descripción, foto, participantes, admins, invitaciones, pedidos para entrar, quién puede escribir o editar la info), contactos (foto de perfil, ver si un número tiene WhatsApp con /api/contacts/check-exists), chats (mensajes anteriores, marcar leído o no leído, foto), estados/historias (/api/{session}/status/text, image, video, voice), etiquetas (crear, asignar a chats), canales (crear, buscar, seguir), presencia (en línea, escribiendo), mensajes de evento de calendario (/api/{session}/events) y rechazar llamadas (/api/{session}/calls/reject). La ruta usa {session} (por ejemplo GET /api/{session}/groups, GET /api/{session}/chats/<chatId>/messages?limit=20). Documentación: https://waha.devlike.pro/docs/overview/introduction/ . Lo que otros ven o reciben (un evento, editar o borrar un mensaje, un estado, un canal, crear un grupo o cambiarle algo o la gente, tu perfil) primero te devuelve la ficha y se hace cuando el Propietario confirma en un mensaje nuevo. Los mensajes y archivos comunes no van por acá: para eso están responder, iniciar_conversacion, enviar_archivo y enviar_archivo_a, que dejan registro. No se puede desvincular ni borrar la sesión desde acá.',
       esquema: {
         type: 'object',
         properties: {
           metodo: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
           ruta: { type: 'string', description: 'Ruta de la API, empieza con /api/.' },
           cuerpo: { type: 'object', description: 'JSON del cuerpo (POST, PUT, PATCH).' },
-          confirmado: { type: 'boolean', description: 'Estados/historias: true solo después de que el Propietario confirme en un mensaje nuevo.' },
+          confirmado: { type: 'boolean', description: 'Lo que otros ven o reciben: true solo después de que el Propietario confirme en un mensaje nuevo.' },
         },
         required: ['metodo', 'ruta'],
       },
@@ -1238,9 +1259,10 @@ Contáselo en simple${r.modo === 'grupo' ? ' (incluido que lo que se pide queda 
         // Lo que dejaría al agente sin número (o cambiaría el webhook firmado) queda en el panel.
         if (/^\/api\/sessions(\/|$|\?)/i.test(r) && metodo !== 'GET') throw new ErrorHerramienta('La sesión (vincular, desvincular, reiniciar, webhook) se maneja desde el panel.');
         if (/^\/api\/\{session\}\/auth\b|^\/api\/[^/]+\/auth\b|\/logout\b/i.test(r)) throw new ErrorHerramienta('La vinculación del número se maneja desde el panel.');
-        // Un estado lo ven todos los contactos: se publica recién con el sí del Propietario.
-        if (metodo !== 'GET' && WA_ESTADO.test(limpia.camino)) {
-          const ficha = faltaConfirmar(ctx, `${ctx.personaId}|wa|${metodo}|${r}|${JSON.stringify(cuerpo ?? {})}`, confirmado, () => `Cambio en los estados de WhatsApp (los ven los contactos): ${metodo} ${limpia.camino.split('/').slice(3).join('/')}${cuerpo?.text ? `, con el texto "${texto(cuerpo.text, 300)}"` : ''}.`);
+        if (WA_SISTEMA.test(limpia.camino)) throw new ErrorHerramienta('Las claves, las integraciones y el servidor de WhatsApp no se tocan desde acá.');
+        // Lo que lleva algo a otra persona se hace recién con el sí del Propietario.
+        if (metodo !== 'GET' && !WA_LIBRE.test(limpia.camino)) {
+          const ficha = faltaConfirmar(ctx, `${ctx.personaId}|wa|${metodo}|${r}|${JSON.stringify(cuerpo ?? {})}`, confirmado, () => fichaWhatsapp(metodo, r, cuerpo));
           if (ficha) return ficha;
         }
         let res;
