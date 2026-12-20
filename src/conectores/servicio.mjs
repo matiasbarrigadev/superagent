@@ -243,12 +243,12 @@ export function crearConectores({ db, config, salida, alCaer = () => {}, alAutor
       .map((c) => ({ app: c.app, roles: json(c.habilitada_para, { roles: [] }).roles ?? [] }));
   }
 
-  async function llamar(conexionId, herramienta, args) {
+  async function llamar(conexionId, herramienta, args, { max = 50_000 } = {}) {
     const c = obtener(conexionId);
     try {
       const r = await conCliente(c, (m) => m.llamar(herramienta, args));
       const texto = (r?.content ?? []).map((x) => (x.type === 'text' ? x.text : `[${x.type}]`)).join('\n') || JSON.stringify(r?.structuredContent ?? r ?? {});
-      return { texto: texto.slice(0, 50_000), esError: !!r?.isError };
+      return { texto: texto.slice(0, max), esError: !!r?.isError };
     } catch (e) {
       if (e.sinAutorizar) {
         const cambio = db.prepare("UPDATE conexiones SET estado = 'error' WHERE id = ? AND estado != 'error'").run(c.id).changes;
