@@ -128,12 +128,13 @@ export function crearConectores({ db, config, salida, alCaer = () => {}, alAutor
     const candidata = json(c.permisos, []).find((h) => !h.escribe && !(h.esquema?.required ?? []).length);
     if (!candidata) return null;
     try {
-      const r = await (await cliente(c)).llamar(candidata.nombre, {});
+      const r = await conCliente(c, (m) => m.llamar(candidata.nombre, {}));
       const texto = (r?.content ?? []).map((x) => (x.type === 'text' ? x.text : '')).join(' ');
       if (r?.isError && /auth|credential|token|unauthori[sz]ed|forbidden|permission denied|login/i.test(texto)) return { herramienta: candidata.nombre, sinAutorizar: true, error: texto.slice(0, 200) };
       return r?.isError ? { herramienta: candidata.nombre, error: texto.slice(0, 200) || 'error' } : { herramienta: candidata.nombre, ok: true };
     } catch (e) {
-      return e.sinAutorizar ? { herramienta: candidata.nombre, sinAutorizar: true, error: e.message } : { herramienta: candidata.nombre, error: e.message };
+      // Sin credencial, un 403 también es falta de login.
+      return e.sinAutorizar || (e.sinPermiso && leerCred(c)?.tipo === 'ninguna') ? { herramienta: candidata.nombre, sinAutorizar: true, error: e.message } : { herramienta: candidata.nombre, error: e.message };
     }
   }
 
@@ -144,21 +145,56 @@ export function crearConectores({ db, config, salida, alCaer = () => {}, alAutor
     if (cred.tipo === 'ninguna') return {};
     if (cred.tipo !== 'oauth') throw new ErrorConector('El conector todavía no se autorizó.', { sinAutorizar: true });
     if (cred.expira && cred.expira < reloj() + 60_000 && cred.refresh_token) {
-      const t = conVencimiento(await renovar({ meta: { token_endpoint: cred.tokenEndpoint }, clientId: cred.clientId, clientSecret: cred.clientSecret, refreshToken: cred.refresh_token, recurso: cred.recurso, fetch: f }));
-      Object.assign(cred, { ...t, refresh_token: t.refresh_token ?? cred.refresh_token });
-      guardarCred(c.id, cred);
+      try {
+        return { token: await renovarToken(c.id, cred.access_token), renovable: true };
+      } catch (e) {
+        // Una falla pasajera al renovar no corta nada mientras el token actual siga vigente.
+        if (e.sinAutorizar || cred.expira <= reloj()) throw e;
+      }
     }
-    return { token: cred.access_token };
+    return { token: cred.access_token, renovable: !!cred.refresh_token };
   }
 
-  async function cliente(c) {
+  // Una sola renovación a la vez por conector: muchos servicios cambian el token de renovación en cada uso, y usar dos
+  // veces el mismo puede hacerles cortar la conexión.
+  const renovando = new Map();
+  function renovarToken(id, usado) {
+    if (!renovando.has(id)) renovando.set(id, hacerRenovacion(id, usado).finally(() => renovando.delete(id)));
+    return renovando.get(id);
+  }
+
+  async function hacerRenovacion(id, usado) {
+    const cred = leerCred(obtener(id));
+    if (cred?.tipo !== 'oauth') throw new ErrorConector('El conector todavía no se autorizó.', { sinAutorizar: true });
+    if (cred.access_token !== usado) return cred.access_token; // otra llamada ya lo renovó
+    let t;
+    try {
+      t = conVencimiento(await renovar({ meta: { token_endpoint: cred.tokenEndpoint }, clientId: cred.clientId, clientSecret: cred.clientSecret, refreshToken: cred.refresh_token, recurso: cred.recurso, fetch: f }));
+    } catch (e) {
+      if (e.rechazado) throw new ErrorConector(`El servicio ya no acepta renovar la autorización. ${e.message}`, { status: 401, sinAutorizar: true });
+      throw new ErrorConector(`No se pudo renovar la autorización del conector por ahora. ${e.message}`, { status: 503 });
+    }
+    // Si mientras tanto se volvió a autorizar (o se borró), no se pisa lo nuevo.
+    const actual = leerCred(obtener(id));
+    if (actual?.tipo === 'oauth' && actual.access_token === usado) guardarCred(id, { ...cred, ...t, refresh_token: t.refresh_token ?? cred.refresh_token });
+    return t.access_token;
+  }
+
+  /** Usa el conector; si el servicio rechaza el token (401), lo renueva y reintenta una sola vez. */
+  async function conCliente(c, usar) {
     const a = await token(c);
-    return crearClienteMcp({ url: c.url_mcp, token: a.token ?? null, headers: a.headers ?? {}, fetch: f });
+    const con = (tk) => usar(crearClienteMcp({ url: c.url_mcp, token: tk ?? null, headers: a.headers ?? {}, fetch: f }));
+    try {
+      return await con(a.token);
+    } catch (e) {
+      if (!e.sinAutorizar || !a.renovable) throw e;
+      return con(await renovarToken(c.id, a.token));
+    }
   }
 
   async function actualizarHerramientas(id) {
     const c = obtener(id);
-    const lista = await (await cliente(c)).herramientas();
+    const lista = await conCliente(c, (m) => m.herramientas());
     const herramientas = lista.slice(0, 200).map((t) => ({
       nombre: t.name, descripcion: String(t.description ?? '').slice(0, 1000), esquema: t.inputSchema ?? { type: 'object' },
       // Sin la marca de "solo lectura", se la trata como una herramienta que escribe.
@@ -210,7 +246,7 @@ export function crearConectores({ db, config, salida, alCaer = () => {}, alAutor
   async function llamar(conexionId, herramienta, args) {
     const c = obtener(conexionId);
     try {
-      const r = await (await cliente(c)).llamar(herramienta, args);
+      const r = await conCliente(c, (m) => m.llamar(herramienta, args));
       const texto = (r?.content ?? []).map((x) => (x.type === 'text' ? x.text : `[${x.type}]`)).join('\n') || JSON.stringify(r?.structuredContent ?? r ?? {});
       return { texto: texto.slice(0, 50_000), esError: !!r?.isError };
     } catch (e) {
