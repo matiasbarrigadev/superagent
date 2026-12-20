@@ -2,7 +2,7 @@
 // Lo usa el gateway para hablar con los conectores remotos en nombre del agente.
 
 export class ErrorConector extends Error {
-  constructor(mensaje, { status = 502, sinAutorizar = false } = {}) { super(mensaje); this.status = status; this.sinAutorizar = sinAutorizar; }
+  constructor(mensaje, { status = 502, sinAutorizar = false, sinPermiso = false } = {}) { super(mensaje); this.status = status; this.sinAutorizar = sinAutorizar; this.sinPermiso = sinPermiso; }
 }
 
 /** De un cuerpo SSE, la respuesta JSON-RPC con ese id. */
@@ -42,6 +42,10 @@ export function crearClienteMcp({ url, token = null, headers = {}, fetch: f = gl
     } catch (e) {
       throw new ErrorConector(`El conector no responde (${e.cause?.code ?? e.name}).`, { status: 503 });
     }
+    // Un 403 al usar una herramienta es de esa acción (la cuenta no tiene ese permiso), no de toda la conexión; salvo
+    // que el servicio diga que lo que no sirve es el token.
+    const tokenInvalido = /error="?invalid_token/i.test(r.headers.get('www-authenticate') ?? '');
+    if (r.status === 403 && method === 'tools/call' && !tokenInvalido) throw new ErrorConector('El servicio no permitió esta acción: la cuenta conectada no tiene permiso para hacerla.', { status: 403, sinPermiso: true });
     if (r.status === 401 || r.status === 403) throw new ErrorConector('El conector rechazó la autorización.', { status: 401, sinAutorizar: true });
     if (!r.ok && r.status !== 202) throw new ErrorConector(`El conector respondió ${r.status}.`);
     const s = r.headers.get('mcp-session-id');

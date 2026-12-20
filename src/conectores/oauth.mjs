@@ -108,6 +108,8 @@ async function intentarToken(tokenEndpoint, cuerpo, f, { secreto = null, basico 
   return { r, d: await r.json().catch(() => ({})) };
 }
 
+const RECHAZOS = new Set(['invalid_grant', 'invalid_client', 'unauthorized_client', 'invalid_refresh_token', 'bad_refresh_token']);
+
 /**
  * Canje o renovación, para cualquier servidor OAuth: cliente público (solo PKCE) o, si el registro entregó un
  * client_secret, con el secreto en el cuerpo (client_secret_post) y, si el servidor rechaza al cliente, en el
@@ -119,7 +121,10 @@ async function pedirToken(tokenEndpoint, cuerpo, f, clientSecret = null) {
   if (clientSecret && !d.access_token && clienteRechazado) ({ r, d } = await intentarToken(tokenEndpoint, cuerpo, f, { secreto: clientSecret, basico: true }));
   if (!r.ok || !d.access_token) {
     const motivo = d.error_description ?? d.error ?? d.message ?? '';
-    throw new Error(`El servidor OAuth no entregó el token (${r.status}${motivo ? `: ${String(motivo).slice(0, 200)}` : ''}).`);
+    // Rechazo definitivo (hay que volver a autorizar) o falla pasajera del servidor (429, 5xx). Algunos, como GitHub,
+    // contestan el rechazo con un 200.
+    const rechazado = r.status === 400 || r.status === 401 || RECHAZOS.has(d.error);
+    throw Object.assign(new Error(`El servidor OAuth no entregó el token (${r.status}${motivo ? `: ${String(motivo).slice(0, 200)}` : ''}).`), { rechazado });
   }
   return { access_token: d.access_token, refresh_token: d.refresh_token ?? null, expiraEn: d.expires_in ? Number(d.expires_in) : null };
 }
